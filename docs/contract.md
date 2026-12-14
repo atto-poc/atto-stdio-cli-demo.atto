@@ -59,3 +59,9 @@ lock-held suspension or raw state pointer is allowed. The pipeline's EventFilter
 and UUIDEnricher likewise use explicit state schemas and guarded initialization;
 stateless JsonDecoder and JsonEncoder need no state schema. This source update is
 NOT_EXECUTED as an Atto guest; the host checks are reference tests only.
+
+## Buffered stdout admission and explicit completion
+
+The scalar select, actors, tasks, Flow and batched variants call ordinary `demo.emit` without `await`. Its `stdio.out.write_line` admits one complete JSONL record into the bounded reactor-owned endpoint; implicit cooperative parking is allowed, but admission is not a physical delivery receipt. Preserve the resolved error ABI and propagate admission failures; do not silently drop a mandatory checked result. No guard or unsafe borrowed state may survive a potentially parking call. Orderly root exit drains admitted records under the runtime failure policy, including nonzero exits. Actual partial delivery on a failed sink is not rolled back.
+
+Rx, functional and actor-pipe variants still explicitly await their stream/graph completion, and the task variant still explicitly awaits both query tasks. Do not infer successful physical retirement from an ordinary output call. This aligns the source target with [the owner clarification in spec #751](https://github.com/atto-lang/atto-spec/pull/751); compiler and guest evidence remains NOT_EXECUTED.

@@ -84,7 +84,7 @@ class Contract(unittest.TestCase):
     def test_select_source_uses_suspending_form(self):
         # Source-only guard; does not prove compiler suspension lowering.
         source = (ROOT / "src" / "select.atto").read_text()
-        self.assertRegex(source, r"(?m)^\s*select\s*\{")
+        self.assertRegex(source, r"(?m)^\s*select(?:<void>)?\s*\{")
         self.assertNotRegex(source, r"(?m)^\s*do\s+select\b")
 
     def test_diagnostics_use_buffered_stdio_target(self):
@@ -96,6 +96,35 @@ class Contract(unittest.TestCase):
                 self.assertNotRegex(source, r"await\s+stdio\.err\.write_line")
         source = (ROOT / "src" / "functional.atto").read_text()
         self.assertIn("await scope.run_or_fail(stream.write_lines(output, stdio.out));", source)
+
+
+    def test_buffered_stdout_and_explicit_pipeline_completion(self):
+        # Source-only guard, not a compiler or reactor test.
+        common = (ROOT / "src" / "common.atto").read_text()
+        self.assertRegex(common, r"(?m)^pub fnc emit\(")
+        self.assertEqual(common.count("stdio.out.write_line(json.encode(row));"), 1)
+        self.assertNotRegex(common, r"await\s+stdio\.out\.write_line")
+        for variant in ("select", "actors", "tasks", "flow", "batched"):
+            with self.subTest(variant=variant):
+                source = (ROOT / "src" / (variant + ".atto")).read_text()
+                self.assertEqual(source.count("demo.emit("), 1)
+                self.assertNotRegex(source, r"await\s+demo\.emit")
+        for variant, barrier in (
+            ("functional", "await scope.run_or_fail(stream.write_lines("),
+            ("rx", "await scope.run_or_fail(enriched.write_to("),
+            ("actor_pipeline", "await scope.run_or_fail(connection.get_done());"),
+        ):
+            with self.subTest(variant=variant):
+                self.assertIn(barrier, (ROOT / "src" / (variant + ".atto")).read_text())
+        tasks = (ROOT / "src" / "tasks.atto").read_text()
+        self.assertIn("await user_task;", tasks)
+        self.assertIn("await log_task;", tasks)
+
+    def test_canonical_entrypoint_return_annotations(self):
+        for variant in ("select", "actors", "tasks", "rx", "functional", "flow", "actor_pipeline", "batched"):
+            with self.subTest(variant=variant):
+                source = (ROOT / "src" / (variant + ".atto")).read_text()
+                self.assertRegex(source, r"(?m)^pub susp (?:spawns )?fnc main\(\) -> int \{")
 
     def test_golden(self):
         expected = [json.loads(x) for x in self.fixture("expected.jsonl")]
