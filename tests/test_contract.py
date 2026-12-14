@@ -2,6 +2,7 @@
 import itertools
 import json
 import sqlite3
+import sys
 import unittest
 import uuid
 from collections import deque
@@ -35,17 +36,28 @@ def parse(line, fields):
         raise ValueError("wrong fields")
     if any(not isinstance(v, str) for v in row.values()):
         raise ValueError("wrong type")
+    # JSON escape sequences may decode to lone surrogates even from valid UTF-8.
+    for value in row.values():
+        value.encode("utf-8", errors="strict")
     row["uuid"] = canonical(row["uuid"])
     return row
 
 def lookup(db, ident):
-    row = db.execute("SELECT uuid, name, email FROM users WHERE uuid = ?1", (ident,)).fetchone()
-    return dict(zip(("uuid","name","email"), row)) if row else None
+    # Check SQLite storage class and byte length before transferring large fields.
+    row = db.execute("""SELECT uuid,
+        CASE WHEN typeof(name) = 'text' AND length(CAST(name AS BLOB)) <= 65536 THEN name END,
+        CASE WHEN typeof(email) = 'text' AND length(CAST(email AS BLOB)) <= 65536 THEN email END
+        FROM users WHERE uuid = ?1""", (ident,)).fetchone()
+    if row is None:
+        return None
+    if any(not isinstance(value, str) for value in row) or canonical(row[0]) != ident:
+        raise ValueError("invalid or oversized database field")
+    return dict(zip(("uuid","name","email"), row))
 
 def snapshot(cache, ident):
     return [dict(row) for row in cache if row["uuid"] == ident]
 
-def run(db, logs, events, window=100, matched_only=False):
+def run(db, logs, events, window=100, matched_only=False, level="error"):
     if not 1 <= window <= 10000:
         raise ValueError("window")
     cache = deque(maxlen=window)
@@ -53,7 +65,7 @@ def run(db, logs, events, window=100, matched_only=False):
         cache.append(parse(line, ("uuid","timestamp","message")))
     for line in events:
         event = parse(line, ("uuid","level","message"))
-        if event["level"] != "error":
+        if event["level"] != level:
             continue
         recent = snapshot(cache, event["uuid"])
         user = lookup(db, event["uuid"])
@@ -125,6 +137,54 @@ class Contract(unittest.TestCase):
             with self.subTest(line=line[:80]), self.assertRaises(ValueError):
                 list(run(self.db, [], [line]))
         self.assertEqual(canonical(A.upper()),A)
+
+    def test_unicode_scalar_validation(self):
+        for message in ("\ud800", "\udfff"):
+            line = json.dumps(dict(uuid=A, level="error", message=message))
+            with self.subTest(message=repr(message)), self.assertRaises(ValueError):
+                list(run(self.db, [], [line]))
+            log = json.dumps(dict(uuid=A, timestamp="now", message=message))
+            with self.assertRaises(ValueError):
+                list(run(self.db, [log], []))
+        line = json.dumps(dict(uuid=A, level="error", message="😀"))
+        self.assertEqual(list(run(self.db, [], [line]))[0]["event"]["message"], "😀")
+
+    def test_database_byte_limit(self):
+        for field in ("name", "email"):
+            for value in ("é" * 32768, "x" * 65536):
+                self.db.execute(f"UPDATE users SET {field} = ? WHERE uuid = ?", (value, A))
+                self.assertEqual(lookup(self.db, A)[field], value)
+            for value in ("é" * 32769, "x" * 65537, "x\0" + "x" * 65535, b"not text"):
+                self.db.execute(f"UPDATE users SET {field} = ? WHERE uuid = ?", (value, A))
+                with self.subTest(field=field, length=len(value)), self.assertRaises(ValueError):
+                    lookup(self.db, A)
+            self.db.execute(f"UPDATE users SET {field} = 'reset' WHERE uuid = ?", (A,))
+
+    def test_level_override(self):
+        rows = list(run(self.db, [], self.fixture("events.jsonl"), level="info"))
+        self.assertEqual([row["event"]["level"] for row in rows], ["info"])
+
+    def test_probe_all_fixtures_with_host_reference(self):
+        # A synthetic child proves the probe wiring, not an Atto implementation.
+        from guest_probe import probe
+        code = """import argparse, json, sqlite3, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv.pop(1))
+from test_contract import run
+p = argparse.ArgumentParser()
+p.add_argument('--db'); p.add_argument('--tail'); p.add_argument('--window', type=int)
+p.add_argument('--level'); p.add_argument('--matched-only', action='store_true')
+a = p.parse_args()
+try:
+    with sqlite3.connect(Path(a.db).as_uri() + '?mode=ro', uri=True) as db:
+        with open(a.tail, encoding='utf-8') as logs:
+            for row in run(db, logs, sys.stdin, a.window, a.matched_only, a.level):
+                print(json.dumps(row), flush=True)
+except Exception as exc:
+    print(str(exc), file=sys.stderr)
+    sys.exit(1)
+"""
+        self.assertEqual(probe([sys.executable, "-c", code, str(ROOT / "tests")]), 5)
 
     def test_invalid_window(self):
         for n in (0, -1, 10001):
