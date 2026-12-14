@@ -34,3 +34,7 @@ Python is **test-only**, not an Atto CLI implementation. The suite uses actual S
 Run the finite select/Rx lifecycle model with `node formal/select_rx_model.mjs`. It checks explicit wait vs immediate-probe behavior, credit conservation, terminal arbitration and retirement; host model only.
 
 See [V5–V8 contracts](docs/variants-v5-v8.md) for the new adapter boundaries and ordering guarantees.
+
+## Behavioral probe for a real executable
+
+On POSIX, run `python3 tests/guest_probe.py -- /absolute/path/to/enrich` with a trusted, already-built executable (or trusted launcher plus arguments). This is a test utility, not the application CLI. It creates a temporary SQLite database and log, checks golden JSONL, matched-only, empty EOF, malformed first record, and malformed input after a committed output. It bounds stdout/stderr independently and enforces a deadline. It reports `BEHAVIOR_MATCH_ONLY`, not compiler provenance or full parity. It is not a sandbox; use only trusted binaries. The probe uses a real stdin pipe with concurrent bounded stdout/stderr draining; host negative controls include full-duplex pipe pressure, EOF and premature successful exit. Static log fixtures and synthetic child processes do not establish guest-level backpressure, live tail races, permission admission or cancellation correctness.
