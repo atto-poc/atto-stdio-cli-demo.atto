@@ -1,0 +1,51 @@
+// TARGET SOURCE. The selected arm is the sole cache owner.
+// See docs/contract.md for proposed adapter contracts.
+import namespace demo from +src/common;
+import namespace fs from std.fs;
+import namespace stdio from std.io;
+import namespace sqlite from std.db.sqlite;
+import namespace collections from std.collections;
+
+pub susp fnc main(): int {
+    try {
+        const cfg = demo.config();
+        using await sqlite.open(cfg.db_path, read_only = true) as db {
+            using await fs.tail(cfg.log_path, last = cfg.window, follow = true) as log {
+                val recent = collections.RingBuffer<demo.LogEntry>(capacity = cfg.window);
+                for line in await log.initial_lines() {
+                    recent.push(demo.parse_log(line));
+                }
+                using stdio.in.lines() as input {
+                    loop {
+                        // Suspend until a source is ready; do select is non-suspending.
+                        select {
+                            when log >> val result -> {
+                                // Follow stream completion before stdin EOF is an error.
+                                const line = result.or_throw().require_some();
+                                recent.push(demo.parse_log(line));
+                            }
+                            when input >> val result -> {
+                                do match result.or_throw() over
+                                    on None -> { return 0; }
+                                    on Some(line) -> {
+                                        const event = demo.parse_event(line);
+                                        if event.level eq cfg.level then
+                                            const snapshot = demo.matches(recent, event.uuid);
+                                            const user = await demo.find_user(db, event.uuid);
+                                            await demo.emit(demo.EnrichedEvent(
+                                                event = event, user = user, recent_logs = snapshot
+                                            ), cfg);
+                                        fi
+                                    }
+                                end;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } catch (err) {
+        await stdio.err.write_line(err.message);
+        return 1;
+    }
+}

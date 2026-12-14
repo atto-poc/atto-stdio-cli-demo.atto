@@ -1,0 +1,32 @@
+# Evidence matrix
+
+Host tests: actual SQLite fixture and bounded small-state exhaustive transition oracle. CI is configured to run host tests, not to assert guest parity.
+
+| Backend | select | actors | tasks | rx |
+|---|---|---|---|---|
+| Java/GraalVM | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| LLVM | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| .NET AOT | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| Forge | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| Wasm (hosted adapter) | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| Rust | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| Cranelift | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| JS (Node adapter) | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| Atto self-host | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| HDL / embedded | target-specific unsupported expected; NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+
+Require exact fixture SHA, compiler SHA, real compiled guest invocation, stdout/exit/stderr comparison, timeout, denied permissions, EOF cancellation, slow output, log rotation and malformed input. Verify actor/borrow/effect negatives and Rx demand/terminal races. A zero-step job, host-only test, or parser acceptance does not qualify.
+
+Bounded model explores all sequences of append(A), append(B), lookup(A), lookup(B) up to length 6 at capacities 1..3; independent suffix oracle checks eviction and correlation. This is bounded exhaustive verification of the host window model, not a proof of actual runtime concurrency. Future work: model channel credits, cancellation and actor retirement with a formal transition system and verify actual compiler traces.
+
+## Finite select/Rx lifecycle model
+
+Run `node formal/select_rx_model.mjs`. Exhaustive reachable-state search over two input occurrences, two abstract readiness bits, a single downstream credit, one in-flight admission, fair turn, waiter registration, terminal arbitration and tail retirement. Checks credit conservation, admitted-only/exactly-once emission, atomic winner, non-suspending probe no-op, no late output, sticky terminal and physical close after tail join/ack. Abstract model only: no real scheduler, filesystem, DB cancellation or compiler proof. Fair progress requires eventual environment readiness/ack; infinite external stalls are not ruled out. Model execution receipt: {"states":94,"edges":199,"terminalStates":16,"nonSuspendingMisses":5,"suspendingParks":5}.
+
+## Real-file and SQLite host oracle
+
+`tests/test_host_io.py` executes seven tests against real temporary files and a read-only SQLite connection. It covers bounded framing, split UTF-8 and partial newline, cursor handoff, repeat poll, oversize and malformed byte failure, detected rotation/truncation, and read-only enforcement. Local execution: 7/7 PASS; exact Git blob `844137899f1e4305ae1a3ef1cd401a33dbe2cafb`. Host-only explicit polling reference; not an Atto host adapter, not a secure open capability implementation, not a cooperative scheduler, and cannot detect truncate-and-regrow between polls or all path races. Rotation fails closed rather than following a replacement file. The initial scan is linear and bounded; production must additionally bound startup work and total bytes.
+
+## Output commit versus physical retirement
+
+Finite exhaustive JS model: one credit, two input occurrences, filter/lookup/write/commit/ack, sticky terminal, and tail join. A committed output is not rolled back on cancellation before ACK. All reachable transitions checked; receipt {"states":139,"edges":180,"terminals":24,"postCommitCancel":3,"filteredTransitions":3}. Four injected faults (extra credit, early resource close, late output, rollback) rejected. This is bounded abstract verification, not filesystem atomicity, physical write cancellation, or real guest refinement. An actual partial write requires a separate typed outcome contract.

@@ -1,0 +1,18 @@
+name: Host contract (not guest parity)
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Execute SQLite and bounded model tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Exhaustive select and Rx lifecycle model
+        run: node formal/select_rx_model.mjs
+      - name: Output commit and retirement mutation checks
+        run: node formal/commit_retirement_model.mjs

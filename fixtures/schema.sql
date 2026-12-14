@@ -1,0 +1,6 @@
+CREATE TABLE users (
+  uuid TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL
+) WITHOUT ROWID;
+INSERT INTO users VALUES ('550e8400-e29b-41d4-a716-446655440000', 'Alice', 'alice@example.com');
