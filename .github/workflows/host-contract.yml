@@ -18,3 +18,5 @@ jobs:
         run: node formal/commit_retirement_model.mjs
       - name: Flow and actor pipe bounded model with mutation tests
         run: node formal/flow_pipe_model.mjs
+      - name: Select subscription identity mutation checks
+        run: node formal/select_token_identity_model.mjs
