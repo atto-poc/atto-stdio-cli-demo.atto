@@ -1,0 +1,14 @@
+name: Host contract (not guest parity)
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Execute SQLite and bounded model tests
+        run: python3 -m unittest discover -s tests -v

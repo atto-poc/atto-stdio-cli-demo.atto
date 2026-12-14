@@ -1,0 +1,3 @@
+{"event":{"uuid":"550e8400-e29b-41d4-a716-446655440000","level":"error","message":"failed"},"user":{"uuid":"550e8400-e29b-41d4-a716-446655440000","name":"Alice","email":"alice@example.com"},"recent_logs":[{"uuid":"550e8400-e29b-41d4-a716-446655440000","timestamp":"18:55:01","message":"login"},{"uuid":"550e8400-e29b-41d4-a716-446655440000","timestamp":"18:55:02","message":"timeout"}]}
+{"event":{"uuid":"660e8400-e29b-41d4-a716-446655440000","level":"error","message":"log only"},"user":null,"recent_logs":[{"uuid":"660e8400-e29b-41d4-a716-446655440000","timestamp":"18:55:03","message":"log only"}]}
+{"event":{"uuid":"770e8400-e29b-41d4-a716-446655440000","level":"error","message":"no match"},"user":null,"recent_logs":[]}

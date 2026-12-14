@@ -1,0 +1,85 @@
+// TARGET SOURCE: shared schema and candidate host adapters; not guest certified.
+import namespace json from std.json;
+import namespace sqlite from std.db.sqlite;
+import namespace cli from std.cli;
+import namespace fs from std.fs;
+import namespace stdio from std.io;
+import namespace collections from std.collections;
+
+define pub struct Event as
+    UUID uuid;
+    string level;
+    string message;
+end
+
+define pub struct LogEntry as
+    UUID uuid;
+    string timestamp;
+    string message;
+end
+
+define pub struct UserInfo as
+    UUID uuid;
+    string name;
+    string email;
+end
+
+define pub struct EnrichedEvent as
+    Event event;
+    Option<UserInfo> user;
+    List<LogEntry> recent_logs;
+end
+
+define pub struct Config as
+    string db_path;
+    string log_path;
+    int window;
+    string level;
+    bool matched_only;
+end
+
+pub fnc config(): Config {
+    // Candidate typed CLI adapter; rejects unknown/missing flags.
+    const args = cli.parse();
+    const n = args.get_int("window", default = 100);
+    if n < 1 or n > 10000 then
+        throw! new Error("window must be in 1..10000");
+    fi
+    return Config(
+        db_path = args.get_string("db"),
+        log_path = args.get_string("tail"),
+        window = n,
+        level = args.get_string("level", default = "error"),
+        matched_only = args.get_bool("matched-only", default = false)
+    );
+}
+
+pub fnc parse_event(string line): Event {
+    return json.decode<Event>(line);
+}
+
+pub fnc parse_log(string line): LogEntry {
+    return json.decode<LogEntry>(line);
+}
+
+pub fnc matches(
+    collections.RingBuffer<LogEntry> recent,
+    UUID id
+): List<LogEntry> {
+    // Owned immutable snapshot, no cache borrow escapes.
+    return recent.filter(|entry| -> entry.uuid eq id).collect_owned();
+}
+
+pub susp fnc find_user(sqlite.Connection db, UUID id): Option<UserInfo> {
+    return await db.query_optional<UserInfo>(
+        "SELECT uuid, name, email FROM users WHERE uuid = ?1",
+        [id.to_string()]
+    );
+}
+
+pub susp fnc emit(EnrichedEvent row, Config cfg): void {
+    if cfg.matched_only and row.user.is_none() and row.recent_logs.is_empty() then
+        return;
+    fi
+    await stdio.out.write_line(json.encode(row));
+}

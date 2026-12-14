@@ -1,0 +1,52 @@
+// TARGET SOURCE: actor service API sketch. ActorSystem, guarded state
+// and typed request/reply adapter spellings require compiler admission.
+// One serial admission owner per service; no state borrow across await.
+import namespace demo from +src/common;
+import namespace fs from std.fs;
+import namespace sqlite from std.db.sqlite;
+import namespace collections from std.collections;
+import namespace actors from std.actors;
+
+define serial actor LogTailActor as
+    // Candidate attached state; only accessed within serial handlers.
+    val collections.RingBuffer<demo.LogEntry> recent;
+
+    init(int capacity) {
+        recent = collections.RingBuffer<demo.LogEntry>(capacity = capacity);
+    }
+
+    append(demo.LogEntry entry): void {
+        handle_state(critical-write |s| -> { s.recent.push(entry); });
+    }
+
+    find_all(UUID id): List<demo.LogEntry> {
+        return handle_state(critical-read |s| -> demo.matches(s.recent, id));
+    }
+end
+
+define serial actor SQLiteActor as
+    // Actor-owned exclusive async service lease; not borrowed actor state.
+    val sqlite.SerialService db;
+
+    init(string path) {
+        db = sqlite.SerialService(path, read_only = true);
+    }
+
+    susp find_user(UUID id): Option<demo.UserInfo> {
+        // Candidate service broker performs query outside critical guard.
+        return await db.query_optional<demo.UserInfo>(
+            "SELECT uuid, name, email FROM users WHERE uuid = ?1",
+            [id.to_string()]
+        );
+    }
+end
+
+// Candidate scoped factory: opens both actors and seeds cache before returning.
+// Scope owns a supervised follower, reports its failure even with idle stdin,
+// bounds all mailboxes, and cancels/joins/closes at scope exit.
+pub susp fnc open(demo.Config cfg): actors.EnrichmentScope {
+    return await actors.open_enrichment_scope<LogTailActor, SQLiteActor>(
+        cfg.db_path, cfg.log_path, cfg.window,
+        mailbox_capacity = 16, max_line_bytes = 65536
+    );
+}

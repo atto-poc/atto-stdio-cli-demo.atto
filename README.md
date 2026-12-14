@@ -1,3 +1,28 @@
 # Atto stdio CLI demo
 
-Streaming UUID enrichment proof of concept. Atto source examples are target-language fixtures, not certified compiler executions.
+Four alternative **Atto target-source** implementations of a Unix JSONL enrichment CLI. They are design fixtures, not binaries or claims of current compiler support.
+
+| Variant | Source | Strategy |
+|---|---|---|
+| select | [select.atto](src/select.atto) | Single owner, multiplex stdin and log readiness |
+| actors | [actors.atto](src/actors.atto) | Independent log and SQLite actors, sequential lookup |
+| tasks | [tasks.atto](src/tasks.atto) | Actor-owned resources, two concurrent lookup tasks |
+| rx | [rx.atto](src/rx.atto) | Demand-driven observable pipeline, ordered async mapping |
+
+Shared types and correlation logic: [common.atto](src/common.atto). API assumptions and precise lifecycle: [contract](docs/contract.md). The module paths, SQLite/tail/Rx/actor adapter interfaces and some syntax are candidate integration surfaces. Do not package these as runnable Atto commands until real compiler/runtime evidence exists.
+
+Intended usage (after compilation and host capability admission):
+
+```sh
+cat events.jsonl | enrich --db users.sqlite --tail application.log --window 100 --level error
+```
+
+Optional `--matched-only` suppresses events with no matches. stdout is exclusively JSONL; diagnostics go to stderr. Both SQLite and log matches are retained. Only the last N complete valid log entries are retained (default 100), including duplicates; UUIDs are canonicalized to lowercase. Seed before accepting stdin.
+
+## Run the executable host contract tests
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+Python is **test-only**, not an Atto CLI implementation. The suite uses actual SQLite and a bounded transition model; it does not compile Atto or prove scheduler behavior. See [verification matrix](docs/verification.md). No compiler lane is marked PASS without actual guest execution.
