@@ -86,3 +86,7 @@ to `respond_with` that stages a response inside a running turn. The merged
 `staged_reply_model.mjs` independently checks the stage/commit boundary;
 no failure after staging may be reported as successful. The correlation
 model's capacity is logical pending requests, not physical I/O credits.
+
+## Grouped log snapshot linearization
+
+`node formal/grouped_snapshot_model.mjs` exhaustively compares a fixed-capacity ring snapshot with an independent history-suffix oracle for three keys, capacities 1–3, up to four initial records and up to two appends interleaved between per-key result collection and delivery. Two requested keys may coincide. Stable occurrence IDs distinguish duplicate log entries and require FIFO order. Negative controls deliberately split the snapshot, read a live ring after admission, deduplicate occurrences or reverse them. This is a bounded host model of the contract of `matches_grouped`: it does not prove that an actual actor acquires one guard, copies values safely, or prevents another writer from entering the protected region. Real guest and scheduler qualification remain NOT_EXECUTED.
