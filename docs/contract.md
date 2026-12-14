@@ -14,3 +14,7 @@ All four source styles target the same externally observable semantics, not the 
 ## Candidate adapters to implement
 
 std.io lines/write_line; std.fs tail/initial_lines + cursor rotation; std.db.sqlite Connection and SerialService; std.cli typed options; strict JSON/UUID; bounded RingBuffer; typed ActorSystem EnrichmentScope (including open/seed/read_or_fail/run_or_fail/cancel/retire); std.rx Observable.from_stream, concat_map_async, demand-aware sink. This is a requirements list, not declarations that these exist in the standard library. Resolve imports, modifiers, struct construction and adapter signatures against actual compiler implementation before promoting fixtures.
+
+## Host oracle data bounds
+
+For the test contract, reject decoded lone Unicode surrogates in any string (including JSON escapes); valid surrogate pairs representing Unicode scalar values are accepted. The candidate SQLite adapter must reject non-text name/email values and fields larger than 64 KiB of UTF-8 each, not silently return no match. The host reference checks SQLite storage class and byte length before returning those fields. This does not bound SQLite's internal work or claim a secure native database adapter. These per-field bounds are additional to the still-required aggregate output, snapshot and pending-operation quotas.
