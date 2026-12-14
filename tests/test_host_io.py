@@ -166,6 +166,46 @@ class HostIO(unittest.TestCase):
         self.assertEqual(cursor.poll(), ("b", "c"))
         self.assertEqual(cursor.poll(), ("b", "c"))
 
+    def test_all_seed_and_append_boundaries_match_independent_line_oracle(self):
+        # Repeated records, empty records, multibyte scalars and pending suffix.
+        data = "a\né\n😀\na\n\nend".encode("utf-8")
+        for capacity in (1, 2, 5):
+            for chunk in (1, 2, 3, 4, 7):
+                for seed in range(len(data) + 1):
+                    with self.subTest(capacity=capacity, chunk=chunk, seed=seed):
+                        self.path.write_bytes(data[:seed])
+                        cursor = TailCursor(self.path, capacity=capacity, limit=8, chunk=chunk)
+                        try:
+                            for end in range(seed, len(data) + 1):
+                                if end > seed:
+                                    self.append(data[end-1:end])
+                                parts = data[:end].split(b"\n")
+                                expected = tuple(part.decode("utf-8") for part in parts[:-1])[-capacity:]
+                                self.assertEqual(cursor.poll(), expected)
+                                self.assertEqual(cursor.poll(), expected)
+                                self.assertEqual(bytes(cursor.pending), parts[-1])
+                                self.assertEqual(cursor.file.tell(), end)
+                        finally:
+                            cursor.close()
+
+    def test_exact_byte_limit_and_invalid_suffix_across_chunks(self):
+        for chunk in (1, 2, 3, 4):
+            with self.subTest(chunk=chunk):
+                self.path.write_bytes("😀".encode("utf-8"))
+                cursor = TailCursor(self.path, limit=4, chunk=chunk)
+                try:
+                    self.assertEqual(cursor.poll(), ())
+                    self.append(b"\n")
+                    self.assertEqual(cursor.poll(), ("😀",))
+                    self.append(b"\xf0\x9f")
+                    self.assertEqual(cursor.poll(), ("😀",))
+                    self.append(b"\n")
+                    with self.assertRaises(UnicodeDecodeError):
+                        cursor.poll()
+                    self.assertTrue(cursor.file.closed)
+                finally:
+                    cursor.close()
+
     def test_readonly_database(self):
         path = Path(self.tmp.name) / "users.sqlite"
         with sqlite3.connect(path) as writer:
