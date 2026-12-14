@@ -1,0 +1,21 @@
+name: Grouped ring window induction (host model)
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prove arbitrary-capacity append refinement and check defective rules
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 --version
+          git log -1 --format='EXECUTED_HEAD_TREE %H %T'
+          timeout 60s z3 -smt2 formal/grouped_ring_induction.smt2 | tee "$RUNNER_TEMP/ring-proof.txt"
+          printf '%s\n' unsat unsat unsat unsat unsat unsat sat sat sat sat | diff - "$RUNNER_TEMP/ring-proof.txt"
