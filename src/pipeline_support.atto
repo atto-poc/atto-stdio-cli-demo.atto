@@ -1,0 +1,18 @@
+// TARGET SOURCE: shared higher-order stage helpers; candidate adapter types.
+import namespace demo from +src/common;
+import namespace actors from std.actors;
+import namespace json from std.json;
+
+pub fnc keep(demo.EnrichedEvent row, demo.Config cfg): bool {
+    return !cfg.matched_only or row.user.is_some() or !row.recent_logs.is_empty();
+}
+
+pub susp fnc join_event(demo.Event event, actors.LogQueryRef logs, actors.UserQueryRef db): demo.EnrichedEvent {
+    const snapshot = await logs.find_all(event.uuid);
+    const user = await db.find_user(event.uuid);
+    return demo.EnrichedEvent(event = event, user = user, recent_logs = snapshot);
+}
+
+pub fnc encode_line(demo.EnrichedEvent row): string {
+    return json.encode(row);
+}

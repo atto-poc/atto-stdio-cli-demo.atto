@@ -1,0 +1,35 @@
+// V5 TARGET SOURCE: lazy pull pipeline. |> composes values, not a pump.
+import namespace stdio from std.io;
+import namespace stream from std.stream;
+import namespace demo from +src/common;
+import namespace services from +src/services;
+import namespace support from +src/pipeline_support;
+
+pub susp fnc main(): int {
+    try {
+        const cfg = demo.config();
+        using await services.open(cfg) as scope {
+            const logs = scope.log_ref();
+            const db = scope.db_ref();
+
+            using stdio.in.lines() as input {
+                // Stage factories are lazy, with a single reader and no read-ahead.
+                val output = input
+                    |> stream.map(|line| -> demo.parse_event(line))
+                    |> stream.filter(|event| -> event.level eq cfg.level)
+                    |> stream.map_async(susp |event| -> {
+                        return await support.join_event(event, logs, db);
+                    })
+                    |> stream.filter(|row| -> support.keep(row, cfg))
+                    |> stream.map(|row| -> support.encode_line(row));
+
+                // The sink is an explicit suspension boundary; not implicit in |>.
+                await scope.run_or_fail(stream.write_lines(output, stdio.out));
+            }
+        }
+        return 0;
+    } catch (err) {
+        await stdio.err.write_line(err.message);
+        return 1;
+    }
+}

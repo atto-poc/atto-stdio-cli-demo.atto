@@ -30,3 +30,7 @@ Run `node formal/select_rx_model.mjs`. Exhaustive reachable-state search over tw
 ## Output commit versus physical retirement
 
 Finite exhaustive JS model: one credit, two input occurrences, filter/lookup/write/commit/ack, sticky terminal, and tail join. A committed output is not rolled back on cancellation before ACK. All reachable transitions checked; receipt {"states":139,"edges":180,"terminals":24,"postCommitCancel":3,"filteredTransitions":3}. Four injected faults (extra credit, early resource close, late output, rollback) rejected. This is bounded abstract verification, not filesystem atomicity, physical write cancellation, or real guest refinement. An actual partial write requires a separate typed outcome contract.
+
+## V5–V8 target matrix extension
+
+For each existing compiler lane in the matrix above, V5 functional, V6 Flow, V7 actor pipe and V8 batched are **NOT_EXECUTED**. The eight-variant matrix has 72 general compiler/application cells (9 lanes), plus target-specific HDL/embedded capability checks. Host reference tests are not compiler execution. See docs/variants-v5-v8.md for differential scope.
