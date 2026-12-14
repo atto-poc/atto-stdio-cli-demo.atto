@@ -60,3 +60,19 @@ Run `node formal/continuation_credit_model.mjs`. Exhaustive abstract safety chec
 ## Competing cleanup failures
 
 The separate `formal/cleanup_precedence_model.mjs` tests 216 combinations of body and two completed cleanup outcomes with ten mutation controls. The SMT companion verifies maximum effective priority, earliest equal-priority identity, suppression conservation, ordinary-trap bypass and retained panic CONTROL obligations. Authority: [error precedence](https://github.com/atto-lang/atto-spec/blob/main/spec/07-errors-and-failure.md#cleanup-and-effect-precedence) and [checked error regions](https://github.com/atto-lang/atto-spec/blob/main/language/checked-error-regions-v1.md). Models start after callback-specific effect normalization and assume cleanup boundaries completed; no guarantee of host-fatal cleanup, actual supervisor delivery, arbitrary nested scopes, or compiler lowering. Host/model only; all guests remain NOT_EXECUTED. Solver gate requires five UNSAT and four SAT in order.
+
+## Multi-request reply correlation and admission
+
+The exact merged `service_reply_model.mjs` blob
+`9b5d08ffc695751fe367bd45431d7c1df518a8d7` was executed locally with Node
+22.16.0: 420,175 transitions, three detected mutant controls.
+The new `service_reply_correlation.mjs` adds two concurrent logical requests,
+two response types, three ticket IDs per generation, two generations and a
+six-action exploration horizon. Local Node 22.16.0 executed exact blob
+`5e00391705e31f0808269be6ebec9e677dd2cd0d`: 3,152 states, 25,272 edges,
+21,611 stuttering edges and 2,574 settlement-producing edges. Six deliberately
+incorrect variants (capacity, stale generation, wrong ID, wrong type,
+duplicate settlement and lost restart cancellation) were detected. This is
+bounded logical-ledger evidence, not proof of authenticated mail, physical
+retirement, actual actor scheduling, cancellation progress or guest lowering.
+No source-organization CI or private mirror execution is claimed.
