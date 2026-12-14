@@ -17,6 +17,7 @@ pub susp fnc main() -> int {
   end;
 }
 
+
 pub susp fnc run() -> int {
   const cfg = demo.config();
   using await sqlite.open(cfg.db_path, read_only = true) as db {
@@ -46,7 +47,7 @@ pub susp fnc run() -> int {
                    :event,
                    :user,
                    recent_logs: snapshot
-                 ), cfg);
+                   ), cfg);
                fi
              }
            end;
