@@ -35,3 +35,5 @@ jobs:
         run: node formal/service_reply_correlation.mjs
       - name: Grouped snapshot admission and mutation controls
         run: node formal/grouped_snapshot_model.mjs
+      - name: Reusable select-plan bounded model and mutation controls
+        run: node formal/select_plan_demo_model.mjs

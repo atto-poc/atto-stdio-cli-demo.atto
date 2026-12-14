@@ -102,3 +102,7 @@ The grouped snapshot model's finite history coverage is complemented by `formal/
 ## V9 select-plan and trap migration
 
 The ninth variant, `src/select-plan.atto`, is **NOT_EXECUTED** for every compiler lane above. Source guards check once-only plan construction, explicit FAIR await, stable ordinal dispatch, no polling, and uniform ordinary-Throw entry boundaries across all nine variants. The existing functional trap and select lifecycle host models remain reference-only; they do not execute these sources or prove the line-stream select adapter, cleanup lowering, fairness, or physical waiter retirement. The guest probe accepts `--variant select-plan` with the same strict prefix contract as ordinary select.
+
+### V9 reusable-plan bounded model
+
+Run `node formal/select_plan_demo_model.mjs`. Two finite streams each contain two items followed by EOF; explore explicit invocation, readiness masks, cancellation, FAIR rotation, one-item owned cache snapshot, and abstract cleanup order. Independent transition assertions reject five mutants. Executed model receipt: `{"states":77,"edges":462,"terminals":39,"mutants":{"reset-fair":"loser consumed or FAIR violated","consume-loser":"loser consumed or FAIR violated","tail-eof-ok":"wrong EOF classification","close-order":"cleanup order","bad-snapshot":"input snapshot or ordering"}}`. This is a finite source-free model, not a refinement proof of Atto source, physical waiter retirement, real I/O, scheduler liveness, error cleanup precedence or compiler execution.
