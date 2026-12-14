@@ -3,12 +3,14 @@ on:
   pull_request:
     paths:
       - 'src/select.atto'
+      - 'src/select-plan.atto'
       - '.editorconfig'
       - '.github/workflows/select-format.yml'
   push:
     branches: [main]
     paths:
       - 'src/select.atto'
+      - 'src/select-plan.atto'
       - '.editorconfig'
       - '.github/workflows/select-format.yml'
 permissions:
@@ -21,7 +23,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Build pinned public formatter and check select demo
+      - name: Build pinned public formatter and check both select demos
         shell: bash
         run: |
           set -euo pipefail
@@ -33,7 +35,9 @@ jobs:
           git -C "$formatter" checkout --detach FETCH_HEAD
           test "$(git -C "$formatter" rev-parse HEAD)" = 6285be8ef33d6d7e30e9ab0117db135593522ee4
           cargo build --manifest-path "$formatter/cli/Cargo.toml" --locked --offline --bin atto-format
-          "$formatter/cli/target/debug/atto-format" --check src/select.atto
-          "$formatter/cli/target/debug/atto-format" --stdout src/select.atto > "$RUNNER_TEMP/select-formatted.atto"
-          cmp src/select.atto "$RUNNER_TEMP/select-formatted.atto"
+          for file in src/select.atto src/select-plan.atto; do
+            "$formatter/cli/target/debug/atto-format" --check "$file"
+            "$formatter/cli/target/debug/atto-format" --stdout "$file" > "$RUNNER_TEMP/$(basename "$file")"
+            cmp "$file" "$RUNNER_TEMP/$(basename "$file")"
+          done
           git diff --exit-code

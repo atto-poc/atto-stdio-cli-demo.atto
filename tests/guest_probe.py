@@ -110,7 +110,7 @@ def check(command, data, expected, *, fail=False, timeout=5, allow_failure_prefi
         raise ValueError("stdout differs from expected JSONL")
 
 
-VARIANTS = ("select", "actors", "tasks", "rx", "functional", "flow", "actor_pipeline", "batched")
+VARIANTS = ("select", "select-plan", "actors", "tasks", "rx", "functional", "flow", "actor_pipeline", "batched")
 
 
 def probe(command, timeout=5, variant="select"):

@@ -1,0 +1,72 @@
+// V9 TARGET SOURCE: reusable immutable selection descriptors, single cache owner.
+// SelectCase.read on receive-only line streams and typed result.value are
+// candidate adapter contracts; see docs/contract.md.
+import namespace demo from +src/common;
+import namespace fs from std.fs;
+import namespace stdio from std.io;
+import namespace sqlite from std.db.sqlite;
+import namespace collections from std.collections;
+
+pub susp fnc main() -> int {
+  const Result<int, Error> result = trap! await run();
+  return match result over
+    on Ok(code) -> code,
+    on Err(err) -> {
+      stdio.err.write_line(err.message);
+      return 1;
+    }
+  end;
+}
+
+
+pub susp fnc run() -> int {
+  const cfg = demo.config();
+  using await sqlite.open(cfg.db_path, read_only = true) as db {
+   using await fs.tail(cfg.log_path, last = cfg.window, follow = true) as log {
+    val recent = collections.RingBuffer<demo.LogEntry>(capacity = cfg.window);
+    for line in await log.initial_lines() {
+      recent.push(demo.parse_log(line));
+    }
+    using stdio.in.lines() as input {
+     // The plan retains two inert read descriptors, not pending reads.
+     // Both streams remain owned by their enclosing using scopes.
+     val plan = SelectPlan.from_list([
+       SelectCase.read(log),
+       SelectCase.read(input)
+     ]);
+     loop {
+       // Fresh invocation each round; await explicitly, never poll.
+       const selected = await select fair from plan;
+       const Result<Option<string>, Error> result = selected.value;
+       do match selected.index over
+         on 0 -> {
+           // A tail EOF before stdin EOF is an application failure.
+           const line = result.or_throw().require_some();
+           recent.push(demo.parse_log(line));
+         }
+         on 1 -> {
+           do match result.or_throw() over
+             on None -> { return 0; }
+             on Some(line) -> {
+               const event = demo.parse_event(line);
+               if event.level eq cfg.level then
+                 const snapshot = demo.matches(recent, event.uuid);
+                 const user = await demo.find_user(db, event.uuid);
+                 demo.emit(demo.EnrichedEvent(
+                   :event,
+                   :user,
+                   recent_logs: snapshot
+                   ), cfg);
+               fi
+             }
+           end;
+         }
+         on _ -> {
+           throw! new Error("invalid select plan ordinal");
+         }
+       end;
+     }
+    }
+   }
+  }
+}

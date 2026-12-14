@@ -13,55 +13,61 @@ define struct EventColumns as
 end
 
 pub susp fnc main() -> int {
-  try {
-    const cfg = demo.config();
-    using await services.open(cfg) as scope {
-      using stdio.in.lines() as input {
-        loop {
-          // Wait for first line only, then collect already-ready lines.
-          // Never block on a full batch; EOF flushes the partial batch.
-          const next = await scope.read_batch_or_fail(
-            input, max_items = 32, max_bytes = 2097152
-          );
+  const Result<int, Error> result = trap! await run();
+  return match result over
+    on Ok(code) -> code,
+    on Err(err) -> {
+      stdio.err.write_line(err.message);
+      return 1;
+    }
+  end;
+}
 
-          do match next over
-            on None -> { return 0; }
-            on Some(lines) -> {
-              // Dense bounded columns; no per-record task.
-              const columns = stream.decode_columns<EventColumns>(
-                lines, schema = demo.Event, level = cfg.level
-              );
+pub susp fnc run() -> int {
+  const cfg = demo.config();
+  using await services.open(cfg) as scope {
+    using stdio.in.lines() as input {
+      loop {
+        // Wait for first line only, then collect already-ready lines.
+        // Never block on a full batch; EOF flushes the partial batch.
+        const next = await scope.read_batch_or_fail(
+          input, max_items = 32, max_bytes = 2097152
+        );
 
-              if !columns.ids.is_empty() then
-                // Query DISTINCT keys in one prepared IN statement.
-                // Candidate adapter builds only placeholder syntax,
-                // binds UUID values, validates and caps returned rows.
-                const unique = collections.distinct(columns.ids);
-                const users = await scope.db.find_users(unique, max_keys = 32);
+        do match next over
+          on None -> { return 0; }
+          on Some(lines) -> {
+            // Dense bounded columns; no per-record task.
+            const columns = stream.decode_columns<EventColumns>(
+              lines, schema = demo.Event, level = cfg.level
+            );
 
-                // Snapshot one admitted log window for this batch;
-                // owned grouped results charged against graph byte quota.
-                const logs = await scope.logs.find_grouped(unique);
+            if !columns.ids.is_empty() then
+              // Query DISTINCT keys in one prepared IN statement.
+              // Candidate adapter builds only placeholder syntax,
+              // binds UUID values, validates and caps returned rows.
+              const unique = collections.distinct(columns.ids);
+              const users = await scope.db.find_users(unique, max_keys = 32);
 
-                for let i = 0; i < columns.ids.length; set i++ {
-                  const id = columns.ids[i];
-                  const event = demo.Event(
-                    uuid = id, level = columns.levels[i],
-                    message = columns.messages[i]
-                  );
-                  demo.emit(demo.EnrichedEvent(
-                    event = event, user = users.get(id),
-                    recent_logs = logs.get_or_empty(id)
-                  ), cfg);
-                }
-              fi
-            }
-          end;
-        }
+              // Snapshot one admitted log window for this batch;
+              // owned grouped results charged against graph byte quota.
+              const logs = await scope.logs.find_grouped(unique);
+
+              for let i = 0; i < columns.ids.length; set i++ {
+                const id = columns.ids[i];
+                const event = demo.Event(
+                  uuid = id, level = columns.levels[i],
+                  message = columns.messages[i]
+                );
+                demo.emit(demo.EnrichedEvent(
+                  event = event, user = users.get(id),
+                  recent_logs = logs.get_or_empty(id)
+                ), cfg);
+              }
+            fi
+          }
+        end;
       }
     }
-  } catch (err) {
-    stdio.err.write_line(err.message);
-    return 1;
   }
 }
