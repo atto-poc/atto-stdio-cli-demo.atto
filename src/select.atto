@@ -32,7 +32,7 @@ pub susp fnc main() -> int {
                  if event.level eq cfg.level then
                    const snapshot = demo.matches(recent, event.uuid);
                    const user = await demo.find_user(db, event.uuid);
-                   await demo.emit(demo.EnrichedEvent(
+                   demo.emit(demo.EnrichedEvent(
                      event = event, user = user, recent_logs = snapshot
                      ), cfg);
                  fi
