@@ -33,8 +33,10 @@ pub susp fnc main() -> int {
                    const snapshot = demo.matches(recent, event.uuid);
                    const user = await demo.find_user(db, event.uuid);
                    demo.emit(demo.EnrichedEvent(
-                     event = event, user = user, recent_logs = snapshot
-                     ), cfg);
+                     :event,
+                     :user,
+                     recent_logs: snapshot
+                   ), cfg);
                  fi
                }
              end;
