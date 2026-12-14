@@ -26,3 +26,5 @@ python3 -m unittest discover -s tests -v
 ```
 
 Python is **test-only**, not an Atto CLI implementation. The suite uses actual SQLite and a bounded transition model; it does not compile Atto or prove scheduler behavior. See [verification matrix](docs/verification.md). No compiler lane is marked PASS without actual guest execution.
+
+Run the finite select/Rx lifecycle model with `node formal/select_rx_model.mjs`. It checks explicit wait vs immediate-probe behavior, credit conservation, terminal arbitration and retirement; host model only.

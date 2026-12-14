@@ -12,3 +12,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Execute SQLite and bounded model tests
         run: python3 -m unittest discover -s tests -v
+      - name: Exhaustive select and Rx lifecycle model
+        run: node formal/select_rx_model.mjs
