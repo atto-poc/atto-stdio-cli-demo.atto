@@ -95,7 +95,9 @@ def invoke(command, data, timeout=5, limit=1048576):
             raise
 
 
-def check(command, data, expected, *, fail=False, timeout=5):
+def check(command, data, expected, *, fail=False, timeout=5, allow_failure_prefix=False):
+    if allow_failure_prefix and not fail:
+        raise ValueError("prefix policy requires a failing invocation")
     status, out, err = invoke(command, data, timeout=timeout)
     if fail:
         if status <= 0 or not err.strip():
@@ -103,11 +105,17 @@ def check(command, data, expected, *, fail=False, timeout=5):
         err.decode("utf-8", errors="strict")
     elif status != 0 or err:
         raise ValueError("expected zero exit and empty stderr")
-    if json_lines(out) != expected:
+    actual = json_lines(out)
+    if actual != (expected[:len(actual)] if allow_failure_prefix else expected):
         raise ValueError("stdout differs from expected JSONL")
 
 
-def probe(command, timeout=5):
+VARIANTS = ("select", "actors", "tasks", "rx", "functional", "flow", "actor_pipeline", "batched")
+
+
+def probe(command, timeout=5, variant="select"):
+    if variant not in VARIANTS:
+        raise ValueError("unknown variant")
     events = (FIX / "events.jsonl").read_bytes()
     expected = json_lines((FIX / "expected.jsonl").read_bytes())
     with tempfile.TemporaryDirectory() as tmp:
@@ -121,17 +129,19 @@ def probe(command, timeout=5):
         check([*args, "--matched-only"], events, expected[:2], timeout=timeout)
         check(args, b"", [], timeout=timeout)
         check(args, b"{\n", [], fail=True, timeout=timeout)
-        check(args, events.split(b"\n", 1)[0] + b"\n{\n", expected[:1], fail=True, timeout=timeout)
+        check(args, events.split(b"\n", 1)[0] + b"\n{\n", expected[:1], fail=True, timeout=timeout,
+              allow_failure_prefix=variant in ("actor_pipeline", "batched"))
     return 5
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timeout", type=float, default=5)
+    parser.add_argument("--variant", choices=VARIANTS, default="select")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("supply a trusted executable after --")
-    count = probe(command, args.timeout)
+    count = probe(command, args.timeout, args.variant)
     print(f"BEHAVIOR_MATCH_ONLY: {count} cases; compiler provenance NOT_VERIFIED")

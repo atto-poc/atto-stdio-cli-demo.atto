@@ -16,6 +16,21 @@ class GuestProbeTests(unittest.TestCase):
         check(child('import sys; print("{\\"x\\":1}"); print("bad", file=sys.stderr); sys.exit(1)'),
               b"", ['{"x": 1}'], fail=True)
 
+    def test_pipeline_and_batch_failure_prefix(self):
+        expected = ['{"x": 1}']
+        for code in ('import sys; print("bad", file=sys.stderr); sys.exit(1)',
+                     'import sys; print(\'{"x":1}\'); print("bad", file=sys.stderr); sys.exit(1)'):
+            check(child(code), b"", expected, fail=True, allow_failure_prefix=True)
+
+    def test_prefix_rejects_wrong_extra_or_success(self):
+        for code in ('import sys; print(\'{"x":2}\'); print("bad", file=sys.stderr); sys.exit(1)',
+                     'import sys; print(\'{"x":1}\\n{"x":1}\'); print("bad", file=sys.stderr); sys.exit(1)',
+                     'pass'):
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                check(child(code), b"", ['{"x": 1}'], fail=True, allow_failure_prefix=True)
+        with self.assertRaises(ValueError):
+            check(child('pass'), b"", [], allow_failure_prefix=True)
+
     def test_reject_wrong_order_or_type(self):
         for code in ['print("{\\"x\\":true}")', 'print("{\\"x\\":2}")']:
             with self.subTest(code=code), self.assertRaises(ValueError):
