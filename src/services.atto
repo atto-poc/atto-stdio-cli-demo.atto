@@ -1,23 +1,33 @@
 // TARGET SOURCE: sealed actor state and typed mailbox request/reply.
-// ReplyPort, checked broker references and grouped queries are candidate adapters.
+// Nominal UnaryRequest, runtime reply sidecar and broker APIs are target-only.
 // Each serial actor has exactly one runtime-entered DATA receive method.
 import namespace demo from +src/common;
 import namespace sqlite from std.db.sqlite;
 import namespace collections from std.collections;
 import namespace actors from std.actors;
 
-define enum LogRequest {
-  Append { entry: demo.LogEntry, reply: actors.ReplyPort<bool> },
-  FindAll { id: UUID, reply: actors.ReplyPort<List<demo.LogEntry>> },
-  FindGrouped { ids: List<UUID>, reply: actors.ReplyPort<Map<UUID, List<demo.LogEntry>>> }
-}
+// Requests contain data only; the runtime binds the reply to admitted mail.
+define class Append implements actors.UnaryRequest<bool> as
+  demo.LogEntry entry;
+end
 
-define enum UserRequest {
-  FindUser { id: UUID, reply: actors.ReplyPort<Option<demo.UserInfo>> },
-  FindUsers { ids: List<UUID>, reply: actors.ReplyPort<Map<UUID, demo.UserInfo>> }
-}
+define class FindAll implements actors.UnaryRequest<List<demo.LogEntry>> as
+  const UUID id;
+end
 
-define serial actor LogTailActor receives LogRequest as
+define class FindGrouped implements actors.UnaryRequest<Map<UUID, List<demo.LogEntry>>> as
+  const List<UUID> ids;
+end
+
+define class FindUser implements actors.UnaryRequest<Option<demo.UserInfo>> as
+  const UUID id;
+end
+
+define class FindUsers implements actors.UnaryRequest<Map<UUID, demo.UserInfo>> as
+  const List<UUID> ids;
+end
+
+define serial actor LogTailActor receives Append | FindAll | FindGrouped as
   state {
     let collections.RingBuffer<demo.LogEntry> recent;
   }
@@ -27,19 +37,20 @@ define serial actor LogTailActor receives LogRequest as
     self.handle_state(critical-write |s| -> { s.recent = take! recent; });
   }
 
-  mtd receive(ActorMail<LogRequest> mail): void using state.read, state.write {
+  mtd receive(ActorMail<Append | FindAll | FindGrouped> mail): void using state.read, state.write {
+    // Each arm must narrow the authentic mail's nominal request type.
     do match mail.value over
-      on Append { entry, reply } -> {
-        append(take! entry);
-        reply.complete(true).or_throw();
+      is Append as request -> {
+        append(take! request.entry);
+        mail.respond_with(true).or_throw();
       }
-      on FindAll { id, reply } -> {
-        const result = find_all(id);
-        reply.complete(result).or_throw();
+      is FindAll as request -> {
+        const result = find_all(request.id);
+        mail.respond_with(result).or_throw();
       }
-      on FindGrouped { ids, reply } -> {
-        const result = find_grouped(ids);
-        reply.complete(result).or_throw();
+      is FindGrouped as request -> {
+        const result = find_grouped(request.ids);
+        mail.respond_with(result).or_throw();
       }
     end
   }
@@ -58,7 +69,7 @@ define serial actor LogTailActor receives LogRequest as
   }
 end
 
-define serial actor SQLiteActor receives UserRequest as
+define serial actor SQLiteActor receives FindUser | FindUsers as
   state {
     let sqlite.SerialService db;
   }
@@ -68,15 +79,15 @@ define serial actor SQLiteActor receives UserRequest as
     self.handle_state(critical-write |s| -> { s.db = take! db; });
   }
 
-  susp mtd receive(ActorMail<UserRequest> mail): void using state.read {
+  susp mtd receive(ActorMail<FindUser | FindUsers> mail): void using state.read {
     do match mail.value over
-      on FindUser { id, reply } -> {
-        const result = await find_user(id);
-        reply.complete(result).or_throw();
+      is FindUser as request -> {
+        const result = await find_user(request.id);
+        mail.respond_with(result).or_throw();
       }
-      on FindUsers { ids, reply } -> {
-        const result = await find_users(ids);
-        reply.complete(result).or_throw();
+      is FindUsers as request -> {
+        const result = await find_users(request.ids);
+        mail.respond_with(result).or_throw();
       }
     end
   }

@@ -41,10 +41,17 @@ fenced capability before any await, not a state borrow. A batch DB request binds
 all UUIDs in one prepared IN query, at most 32 keys, with the existing byte and
 storage-class validation. The broker must reject oversize requests before work.
 
-ReplyPort.complete, its checked Result, the checked clone_ref operation, the
-grouped query broker and their ownership/effect admission are candidate APIs.
+Nominal UnaryRequest<R> messages contain data only. Each match arm must narrow
+the authenticated ActorMail to the nominal request before mail.respond_with(R).
+This stages a checked reply in a runtime-private correlation slot; it is committed
+only when the turn succeeds, never on a failing or cancelled turn. No reply port
+is carried in payload data. The exact union narrowing syntax, respond_with and
+or_throw, clone_ref and grouped-query broker admission remain candidate APIs.
+See the spec's typed actor reply and unary reply sugar proposals.
 The scope/runtime must retire each admitted request on success, failure or
 cancellation exactly once, reject stale/duplicate completion, and never confuse
 a missing row (None) with a failed request. No implicit public method RPC,
-lock-held suspension or raw state pointer is allowed. This source update is
+lock-held suspension or raw state pointer is allowed. The pipeline's EventFilter
+and UUIDEnricher likewise use explicit state schemas and guarded initialization;
+stateless JsonDecoder and JsonEncoder need no state schema. This source update is
 NOT_EXECUTED as an Atto guest; the host checks are reference tests only.
