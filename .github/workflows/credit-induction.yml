@@ -1,0 +1,27 @@
+name: Symbolic continuation credit induction (host model)
+on:
+  push:
+    paths: ['formal/continuation_credit_induction.smt2', '.github/workflows/credit-induction.yml']
+  pull_request:
+    paths: ['formal/continuation_credit_induction.smt2', '.github/workflows/credit-induction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install and identify SMT solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          z3 --version
+      - name: Require exact proof and counterexample outcomes
+        run: |
+          set -euo pipefail
+          z3 -smt2 formal/continuation_credit_induction.smt2 | tee "$RUNNER_TEMP/credit-proof.txt"
+          python3 -c 'import pathlib,sys; actual=pathlib.Path(sys.argv[1]).read_text().splitlines(); assert actual == ["unsat"]*8+["sat"]*13, actual; print("CREDIT_INDUCTION_PASS proofs=8 enabled=9 mutants=4")' "$RUNNER_TEMP/credit-proof.txt"
