@@ -69,6 +69,12 @@ class Contract(unittest.TestCase):
     def fixture(self, name):
         return (FIX / name).read_text().splitlines()
 
+    def test_select_source_uses_suspending_form(self):
+        # Source-only guard; does not prove compiler suspension lowering.
+        source = (ROOT / "src" / "select.atto").read_text()
+        self.assertRegex(source, r"(?m)^\s*select\s*\{")
+        self.assertNotRegex(source, r"(?m)^\s*do\s+select\b")
+
     def test_golden(self):
         expected = [json.loads(x) for x in self.fixture("expected.jsonl")]
         self.assertEqual(list(run(self.db, self.fixture("application.log"),

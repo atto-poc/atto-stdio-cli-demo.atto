@@ -17,7 +17,8 @@ pub susp fnc main(): int {
                 }
                 using stdio.in.lines() as input {
                     loop {
-                        do select {
+                        // Suspend until a source is ready; do select is non-suspending.
+                        select {
                             when log >> val result -> {
                                 // Follow stream completion before stdin EOF is an error.
                                 const line = result.or_throw().require_some();
