@@ -87,6 +87,16 @@ class Contract(unittest.TestCase):
         self.assertRegex(source, r"(?m)^\s*select\s*\{")
         self.assertNotRegex(source, r"(?m)^\s*do\s+select\b")
 
+    def test_diagnostics_use_buffered_stdio_target(self):
+        # Source guard only; real guest execution must verify exit drain.
+        for variant in ("functional", "actors", "tasks", "rx", "select", "flow", "actor_pipeline", "batched"):
+            with self.subTest(variant=variant):
+                source = (ROOT / "src" / (variant + ".atto")).read_text()
+                self.assertEqual(source.count("stdio.err.write_line(err.message);"), 1)
+                self.assertNotRegex(source, r"await\s+stdio\.err\.write_line")
+        source = (ROOT / "src" / "functional.atto").read_text()
+        self.assertIn("await scope.run_or_fail(stream.write_lines(output, stdio.out));", source)
+
     def test_golden(self):
         expected = [json.loads(x) for x in self.fixture("expected.jsonl")]
         self.assertEqual(list(run(self.db, self.fixture("application.log"),
