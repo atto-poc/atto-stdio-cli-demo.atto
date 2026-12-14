@@ -61,6 +61,10 @@ Run `node formal/continuation_credit_model.mjs`. Exhaustive abstract safety chec
 
 The separate `formal/cleanup_precedence_model.mjs` tests 216 combinations of body and two completed cleanup outcomes with ten mutation controls. The SMT companion verifies maximum effective priority, earliest equal-priority identity, suppression conservation, ordinary-trap bypass and retained panic CONTROL obligations. Authority: [error precedence](https://github.com/atto-lang/atto-spec/blob/main/spec/07-errors-and-failure.md#cleanup-and-effect-precedence) and [checked error regions](https://github.com/atto-lang/atto-spec/blob/main/language/checked-error-regions-v1.md). Models start after callback-specific effect normalization and assume cleanup boundaries completed; no guarantee of host-fatal cleanup, actual supervisor delivery, arbitrary nested scopes, or compiler lowering. Host/model only; all guests remain NOT_EXECUTED. Solver gate requires five UNSAT and four SAT in order.
 
+## Staged reply commit boundary
+
+Run `node formal/staged_reply_model.mjs`. Independent finite abstract model: two incarnations, one pending request per incarnation, staging, successful or failed turn return, cancellation and restart. Staging itself is not observable settlement; successful return commits only a staged reply; missing staged reply fails; a failed/cancelled turn cannot publish success; settled history cannot be rewritten or duplicated. Stale incarnation attempts stutter. Results: {"states":72,"edges":648,"commits":9,"stale":288,"failedAfterStage":9,"revokedAfterStage":9}. Mutants: [{"m":"stale","reason":"stale authority changed state"},{"m":"early_publish","reason":"staging published reply"},{"m":"publish_on_failure","reason":"failed turn published reply"},{"m":"duplicate","reason":"terminal replay"}]. The model deliberately omits values, typed mailbox lowering, resource accounting and scheduler/liveness guarantees. Java reply registry execution is separate and does not establish staged turn semantics.
+
 ## Multi-request reply correlation and admission
 
 The exact merged `service_reply_model.mjs` blob
@@ -76,3 +80,9 @@ duplicate settlement and lost restart cancellation) were detected. This is
 bounded logical-ledger evidence, not proof of authenticated mail, physical
 retirement, actual actor scheduling, cancellation progress or guest lowering.
 No source-organization CI or private mirror execution is claimed.
+
+The model's reply action denotes final logical commitment, **not** the call
+to `respond_with` that stages a response inside a running turn. The merged
+`staged_reply_model.mjs` independently checks the stage/commit boundary;
+no failure after staging may be reported as successful. The correlation
+model's capacity is logical pending requests, not physical I/O credits.

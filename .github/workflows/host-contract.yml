@@ -26,5 +26,10 @@ jobs:
         run: node formal/functional_trap_model.mjs
       - name: Sealed service reply settlement model
         run: node formal/service_reply_model.mjs
+
+      - name: Receive-only staged reply and guard model
+        run: node formal/receive_only_model.mjs
+      - name: Staged reply commit boundary
+        run: node formal/staged_reply_model.mjs
       - name: Multi-request correlated settlement and mutation controls
         run: node formal/service_reply_correlation.mjs
