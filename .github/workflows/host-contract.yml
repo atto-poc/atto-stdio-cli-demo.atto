@@ -14,3 +14,5 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Exhaustive select and Rx lifecycle model
         run: node formal/select_rx_model.mjs
+      - name: Output commit and retirement mutation checks
+        run: node formal/commit_retirement_model.mjs
