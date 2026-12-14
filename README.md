@@ -1,10 +1,11 @@
 # Atto stdio CLI demo
 
-Eight alternative **Atto target-source** implementations of a Unix JSONL enrichment CLI. They are design fixtures, not binaries or claims of current compiler support.
+Nine alternative **Atto target-source** implementations of a Unix JSONL enrichment CLI. They are design fixtures, not binaries or claims of current compiler support.
 
 | Variant | Source | Strategy |
 |---|---|---|
 | select | [select.atto](src/select.atto) | Single owner, multiplex stdin and log readiness |
+| select plan | [select-plan.atto](src/select-plan.atto) | Reusable immutable FAIR selection plan, explicit await |
 | actors | [actors.atto](src/actors.atto) | Independent log and SQLite actors, sequential lookup |
 | tasks | [tasks.atto](src/tasks.atto) | Actor-owned resources, two concurrent lookup tasks |
 | rx | [rx.atto](src/rx.atto) | Demand-driven observable pipeline, ordered async mapping |
@@ -22,6 +23,8 @@ cat events.jsonl | enrich --db users.sqlite --tail application.log --window 100 
 ```
 
 Optional `--matched-only` suppresses events with no matches. stdout is exclusively JSONL; diagnostics go to stderr. Both SQLite and log matches are retained. Only the last N complete valid log entries are retained (default 100), including duplicates; UUIDs are canonicalized to lowercase. Seed before accepting stdin.
+
+The `select` and `select plan` variants have the same single-owner semantics. The plan is built once after seeding, then each `await select fair from plan` admits one fresh selection. Entry points use `trap!` to handle ordinary throws; scoped `using` handles owned resources. Any explicit cleanup should use `defer { ... };` in the owning scope instead of `finally`.
 
 ## Run the executable host contract tests
 

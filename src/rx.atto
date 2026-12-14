@@ -5,35 +5,41 @@ import namespace demo from +src/common;
 import namespace services from +src/services;
 
 pub susp fnc main() -> int {
-  try {
-    const cfg = demo.config();
-    using await services.open(cfg) as scope {
-      // One exclusive stdin subscription. Cold and credit-driven.
-      val source = rx.Observable.from_stream(stdio.in.lines(),
-        strategy = #reliable, capacity = 1, max_bytes = 65536);
-
-      val enriched = source
-        .map(|line| -> demo.parse_event(line))
-        .filter(|event| -> event.level eq cfg.level)
-        .concat_map_async(susp |event| -> {
-          const snapshot = await scope.logs.find_all(event.uuid);
-          const user = await scope.db.find_user(event.uuid);
-          return demo.EnrichedEvent(
-            event = event, user = user, recent_logs = snapshot
-          );
-        }, max_in_flight = 1)
-        .filter(|row| -> !cfg.matched_only or
-          row.user.is_some() or !row.recent_logs.is_empty())
-        .map(|row| -> rx.json_line(row));
-
-      // Request one item only after prior write settles. EOF/error/cancel
-      // propagate to the owned subscription and supervised log follower.
-      await scope.run_or_fail(enriched.write_to(stdio.out,
-        demand = 1, flush_on_complete = true));
+  const Result<int, Error> result = trap! await run();
+  return match result over
+    on Ok(code) -> code,
+    on Err(err) -> {
+      stdio.err.write_line(err.message);
+      return 1;
     }
-    return 0;
-  } catch (err) {
-    stdio.err.write_line(err.message);
-    return 1;
+  end;
+}
+
+pub susp fnc run() -> int {
+  const cfg = demo.config();
+  using await services.open(cfg) as scope {
+    // One exclusive stdin subscription. Cold and credit-driven.
+    val source = rx.Observable.from_stream(stdio.in.lines(),
+      strategy = #reliable, capacity = 1, max_bytes = 65536);
+
+    val enriched = source
+      .map(|line| -> demo.parse_event(line))
+      .filter(|event| -> event.level eq cfg.level)
+      .concat_map_async(susp |event| -> {
+        const snapshot = await scope.logs.find_all(event.uuid);
+        const user = await scope.db.find_user(event.uuid);
+        return demo.EnrichedEvent(
+          event = event, user = user, recent_logs = snapshot
+        );
+      }, max_in_flight = 1)
+      .filter(|row| -> !cfg.matched_only or
+        row.user.is_some() or !row.recent_logs.is_empty())
+      .map(|row| -> rx.json_line(row));
+
+    // Request one item only after prior write settles. EOF/error/cancel
+    // propagate to the owned subscription and supervised log follower.
+    await scope.run_or_fail(enriched.write_to(stdio.out,
+      demand = 1, flush_on_complete = true));
   }
+  return 0;
 }
