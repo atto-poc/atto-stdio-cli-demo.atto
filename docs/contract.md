@@ -20,3 +20,31 @@ V5–V8 specialize admission, snapshot boundaries and failure-prefix semantics a
 ## Host oracle data bounds
 
 For the test contract, reject decoded lone Unicode surrogates in any string (including JSON escapes); valid surrogate pairs representing Unicode scalar values are accepted. The candidate SQLite adapter must reject non-text name/email values and fields larger than 64 KiB of UTF-8 each, not silently return no match. The host reference checks SQLite storage class and byte length before returning those fields. This does not bound SQLite's internal work or claim a secure native database adapter. These per-field bounds are additional to the still-required aggregate output, snapshot and pending-operation quotas.
+
+## Sealed service actors and mailbox requests
+
+`LogTailActor` and `SQLiteActor` each declare exactly one inline `state { ... }`
+schema and one runtime-only `mtd receive(ActorMail<T>)` entry. Constructors
+initialize state before activation; helpers are private, never callable through
+an actor reference. The runtime enters receive via admitted DATA mail only;
+neither a direct external invocation of receive nor a public helper is allowed.
+The inline schema is equivalent to the spec's out-of-line `define state on actor
+Name as { ... }` form; only one schema is allowed.
+
+`LogQueryRef` / `UserQueryRef` remain candidate typed request/reply adapters:
+append, find_all, find_grouped, find_user and find_users submit closed nominal
+messages, check admission and await exactly one correlated settlement. An append
+acknowledges completed mutation, not just mailbox admission. Grouped reads
+produce owned snapshots under one guard, at most 32 keys. Database state retains
+the owned service; clone_ref must return an independently owned, generation-
+fenced capability before any await, not a state borrow. A batch DB request binds
+all UUIDs in one prepared IN query, at most 32 keys, with the existing byte and
+storage-class validation. The broker must reject oversize requests before work.
+
+ReplyPort.complete, its checked Result, the checked clone_ref operation, the
+grouped query broker and their ownership/effect admission are candidate APIs.
+The scope/runtime must retire each admitted request on success, failure or
+cancellation exactly once, reject stale/duplicate completion, and never confuse
+a missing row (None) with a failed request. No implicit public method RPC,
+lock-held suspension or raw state pointer is allowed. This source update is
+NOT_EXECUTED as an Atto guest; the host checks are reference tests only.

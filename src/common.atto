@@ -70,6 +70,21 @@ pub fnc matches(
     return recent.filter(|entry| -> entry.uuid eq id).collect_owned();
 }
 
+// Caller holds one checked read guard for the entire bounded grouped snapshot.
+pub fnc matches_grouped(
+  collections.RingBuffer<LogEntry> recent,
+  List<UUID> ids
+): Map<UUID, List<LogEntry>> {
+  if ids.length > 32 then
+    throw! new Error("too many grouped lookup keys");
+  fi
+  let groups = Map<UUID, List<LogEntry>>();
+  for id in ids {
+    groups.set(id, matches(recent, id));
+  }
+  return groups;
+}
+
 pub susp fnc find_user(sqlite.Connection db, UUID id): Option<UserInfo> {
     return await db.query_optional<UserInfo>(
         "SELECT uuid, name, email FROM users WHERE uuid = ?1",

@@ -24,3 +24,5 @@ jobs:
         run: node formal/continuation_credit_model.mjs
       - name: Functional trap and cleanup mutation checks
         run: node formal/functional_trap_model.mjs
+      - name: Sealed service reply settlement model
+        run: node formal/service_reply_model.mjs
