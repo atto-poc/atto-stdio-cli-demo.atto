@@ -28,3 +28,7 @@ python3 -m unittest discover -s tests -v
 Python is **test-only**, not an Atto CLI implementation. The suite uses actual SQLite and a bounded transition model; it does not compile Atto or prove scheduler behavior. See [verification matrix](docs/verification.md). No compiler lane is marked PASS without actual guest execution.
 
 Run the finite select/Rx lifecycle model with `node formal/select_rx_model.mjs`. It checks explicit wait vs immediate-probe behavior, credit conservation, terminal arbitration and retirement; host model only.
+
+## Behavioral probe for a real executable
+
+On POSIX, run `python3 tests/guest_probe.py -- /absolute/path/to/enrich` with a trusted, already-built executable (or trusted launcher plus arguments). This is a test utility, not the application CLI. It creates a temporary SQLite database and log, checks golden JSONL, matched-only, empty EOF, malformed first record, and malformed input after a committed output. It bounds stdout/stderr independently and enforces a deadline. It reports `BEHAVIOR_MATCH_ONLY`, not compiler provenance or full parity. It is not a sandbox; use only trusted binaries. Regular-file stdin and static log fixtures do not establish pipe backpressure, live tail races, permission admission or cancellation correctness.
