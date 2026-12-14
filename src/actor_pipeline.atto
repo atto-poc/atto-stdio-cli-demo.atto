@@ -85,7 +85,7 @@ pub susp spawns fnc main(): int {
     }
     return 0;
   } catch (err) {
-    await stdio.err.write_line(err.message);
+    stdio.err.write_line(err.message);
     return 1;
   }
 }

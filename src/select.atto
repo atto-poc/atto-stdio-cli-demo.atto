@@ -45,7 +45,7 @@ pub susp fnc main() -> int {
      }
     }
   } catch (err) {
-    await stdio.err.write_line(err.message);
+    stdio.err.write_line(err.message);
     return 1;
   }
 }

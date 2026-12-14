@@ -15,7 +15,7 @@ pub susp fnc main(): int {
       end;
     }
     on Err(err) -> {
-      await stdio.err.write_line(err.message);
+      stdio.err.write_line(err.message);
       return 1;
     }
   end;
