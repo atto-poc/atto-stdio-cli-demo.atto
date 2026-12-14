@@ -7,76 +7,85 @@ import namespace services from +src/services;
 import namespace support from +src/pipeline_support;
 
 define serial actor JsonDecoder receives string emits demo.Event as
-    susp receive(ActorMail<string> mail): void {
-        await emit(demo.parse_event(mail.value));
-    }
+  susp mtd receive(ActorMail<string> mail): void {
+    await emit(demo.parse_event(mail.value));
+  }
 end
 
 define serial actor EventFilter receives demo.Event emits demo.Event as
-    string level;
-    init(string level) { self.level = level; }
+  state {
+    let string level;
+  }
 
-    susp receive(ActorMail<demo.Event> mail): void {
-        const accepted = handle_state(critical-read |s| -> mail.value.level eq s.level);
-        if accepted then
-            await emit(take! mail.value);
-        fi
-    }
+  init(string level) using state.write {
+    self.handle_state(critical-write |s| -> { s.level = take! level; });
+  }
+
+  susp mtd receive(ActorMail<demo.Event> mail): void using state.read {
+    const accepted = self.handle_state(critical-read |s| -> mail.value.level eq s.level);
+    if accepted then
+      await emit(take! mail.value);
+    fi
+  }
 end
 
 define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
-    actors.LogQueryRef logs;
-    actors.UserQueryRef db;
-    bool matched_only;
+  state {
+    let actors.LogQueryRef logs;
+    let actors.UserQueryRef db;
+    let bool matched_only;
+  }
 
-    init(actors.LogQueryRef logs, actors.UserQueryRef db, bool matched_only) {
-        self.logs = logs;
-        self.db = db;
-        self.matched_only = matched_only;
-    }
+  init(actors.LogQueryRef logs, actors.UserQueryRef db, bool matched_only) using state.write {
+    self.handle_state(critical-write |s| -> {
+      s.logs = take! logs;
+      s.db = take! db;
+      s.matched_only = matched_only;
+    });
+  }
 
-    susp receive(ActorMail<demo.Event> mail): void {
-        // Acquire owned, checked query capabilities under a short read guard.
-        // clone_ref is a proposed capability operation, not a raw state borrow.
-        const refs = handle_state(critical-read |s| -> actors.EnrichmentQueryRefs(
-            logs = s.logs.clone_ref(), db = s.db.clone_ref(), matched_only = s.matched_only
-        ));
-        const row = await support.join_event(take! mail.value, refs.logs, refs.db);
-        if !refs.matched_only or row.user.is_some() or !row.recent_logs.is_empty() then
-            await emit(take! row);
-        fi
-    }
+  susp mtd receive(ActorMail<demo.Event> mail): void using state.read {
+    // Acquire owned, checked query capabilities under a short read guard.
+    // clone_ref is a proposed capability operation, not a raw state borrow.
+    const refs = self.handle_state(critical-read |s| -> actors.EnrichmentQueryRefs(
+      logs = s.logs.clone_ref(), db = s.db.clone_ref(), matched_only = s.matched_only
+    ));
+    const row = await support.join_event(take! mail.value, refs.logs, refs.db);
+    if !refs.matched_only or row.user.is_some() or !row.recent_logs.is_empty() then
+      await emit(take! row);
+    fi
+  }
 end
 
 define serial actor JsonEncoder receives demo.EnrichedEvent emits string as
-    susp receive(ActorMail<demo.EnrichedEvent> mail): void {
-        await emit(support.encode_line(mail.value));
-    }
+  susp mtd receive(ActorMail<demo.EnrichedEvent> mail): void {
+    await emit(support.encode_line(mail.value));
+  }
 end
 
 pub susp spawns fnc main(): int {
-    try {
-        const cfg = demo.config();
-        using await services.open(cfg) as scope {
-            using stdio.in.lines() as input {
-                // Pipe scope owns stages, reserves bounded per-edge capacity,
-                // and supervises failed construction/teardown. No raw channel aliases.
-                using actors.pipe_scope(capacity = 1, max_line_bytes = 65536,
-                    max_graph_bytes = 67108864) as graph {
-                    val connection = input
-                        pipe spawn JsonDecoder()
-                        pipe spawn EventFilter(cfg.level)
-                        pipe spawn UUIDEnricher(scope.log_ref(), scope.db_ref(), cfg.matched_only)
-                        pipe spawn JsonEncoder()
-                        pipe stdio.out.lines_sink();
+  try {
+    const cfg = demo.config();
+    using await services.open(cfg) as scope {
+      using stdio.in.lines() as input {
+        // Pipe scope owns stages, reserves bounded per-edge capacity,
+        // and supervises failed construction/teardown. No raw channel aliases.
+        using actors.pipe_scope(capacity = 1, max_line_bytes = 65536,
+          max_graph_bytes = 67108864) as graph {
+          val connection = input
+            pipe spawn JsonDecoder()
+            pipe spawn EventFilter(cfg.level)
+            pipe spawn UUIDEnricher(scope.log_ref(), scope.db_ref(), cfg.matched_only)
+            pipe spawn JsonEncoder()
+            pipe stdio.out.lines_sink();
 
-                    await scope.run_or_fail(connection.get_done());
-                }
-            }
+          await scope.run_or_fail(connection.get_done());
         }
-        return 0;
-    } catch (err) {
-        stdio.err.write_line(err.message);
-        return 1;
+      }
     }
+    return 0;
+  } catch (err) {
+    stdio.err.write_line(err.message);
+    return 1;
+  }
 }

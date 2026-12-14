@@ -24,3 +24,38 @@ For the test contract, reject decoded lone Unicode surrogates in any string (inc
 ## Reactor-owned diagnostic output
 
 All eight entry points submit ordinary stderr records without an explicit `await`, following the accepted buffered-output direction in [stdio endpoints](https://github.com/atto-lang/atto-spec/blob/main/language/stdio-channel-endpoints-v1.md). The runtime owns admitted bytes and drains them independently of the producer. Admission may park cooperatively on bounded capacity; this is not a delivery receipt. Normal return from main initiates a bounded shutdown drain of both endpoints, including nonzero application exits. Admission and terminal delivery failures must remain observable through the existing error ABI/runtime failure policy; no silent discard or recursive stderr failure reporting. Explicit pipeline completion and input waits remain unchanged. This is target source, not evidence of compiled guests or reactor wiring.
+
+## Sealed service actors and mailbox requests
+
+`LogTailActor` and `SQLiteActor` each declare exactly one inline `state { ... }`
+schema and one runtime-only `mtd receive(ActorMail<T>)` entry. Constructors
+initialize state before activation; helpers are private, never callable through
+an actor reference. The runtime enters receive via admitted DATA mail only;
+neither a direct external invocation of receive nor a public helper is allowed.
+The inline schema is equivalent to the spec's out-of-line `define state on actor
+Name as { ... }` form; only one schema is allowed.
+
+`LogQueryRef` / `UserQueryRef` remain candidate typed request/reply adapters:
+append, find_all, find_grouped, find_user and find_users submit closed nominal
+messages, check admission and await exactly one correlated settlement. An append
+acknowledges completed mutation, not just mailbox admission. Grouped reads
+produce owned snapshots under one guard, at most 32 keys. Database state retains
+the owned service; clone_ref must return an independently owned, generation-
+fenced capability before any await, not a state borrow. A batch DB request binds
+all UUIDs in one prepared IN query, at most 32 keys, with the existing byte and
+storage-class validation. The broker must reject oversize requests before work.
+
+Nominal UnaryRequest<R> messages contain data only. Each match arm must narrow
+the authenticated ActorMail to the nominal request before mail.respond_with(R).
+This stages a checked reply in a runtime-private correlation slot; it is committed
+only when the turn succeeds, never on a failing or cancelled turn. No reply port
+is carried in payload data. The exact union narrowing syntax, respond_with and
+or_throw, clone_ref and grouped-query broker admission remain candidate APIs.
+See the spec's typed actor reply and unary reply sugar proposals.
+The scope/runtime must retire each admitted request on success, failure or
+cancellation exactly once, reject stale/duplicate completion, and never confuse
+a missing row (None) with a failed request. No implicit public method RPC,
+lock-held suspension or raw state pointer is allowed. The pipeline's EventFilter
+and UUIDEnricher likewise use explicit state schemas and guarded initialization;
+stateless JsonDecoder and JsonEncoder need no state schema. This source update is
+NOT_EXECUTED as an Atto guest; the host checks are reference tests only.

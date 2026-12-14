@@ -1,52 +1,120 @@
-// TARGET SOURCE: actor service API sketch. ActorSystem, guarded state
-// and typed request/reply adapter spellings require compiler admission.
-// One serial admission owner per service; no state borrow across await.
+// TARGET SOURCE: sealed actor state and typed mailbox request/reply.
+// Nominal UnaryRequest, runtime reply sidecar and broker APIs are target-only.
+// Each serial actor has exactly one runtime-entered DATA receive method.
 import namespace demo from +src/common;
-import namespace fs from std.fs;
 import namespace sqlite from std.db.sqlite;
 import namespace collections from std.collections;
 import namespace actors from std.actors;
 
-define serial actor LogTailActor as
-    // Candidate attached state; only accessed within serial handlers.
-    val collections.RingBuffer<demo.LogEntry> recent;
-
-    init(int capacity) {
-        recent = collections.RingBuffer<demo.LogEntry>(capacity = capacity);
-    }
-
-    append(demo.LogEntry entry): void {
-        handle_state(critical-write |s| -> { s.recent.push(entry); });
-    }
-
-    find_all(UUID id): List<demo.LogEntry> {
-        return handle_state(critical-read |s| -> demo.matches(s.recent, id));
-    }
+// Requests contain data only; the runtime binds the reply to admitted mail.
+define class Append implements actors.UnaryRequest<bool> as
+  demo.LogEntry entry;
 end
 
-define serial actor SQLiteActor as
-    // Actor-owned exclusive async service lease; not borrowed actor state.
-    val sqlite.SerialService db;
-
-    init(string path) {
-        db = sqlite.SerialService(path, read_only = true);
-    }
-
-    susp find_user(UUID id): Option<demo.UserInfo> {
-        // Candidate service broker performs query outside critical guard.
-        return await db.query_optional<demo.UserInfo>(
-            "SELECT uuid, name, email FROM users WHERE uuid = ?1",
-            [id.to_string()]
-        );
-    }
+define class FindAll implements actors.UnaryRequest<List<demo.LogEntry>> as
+  const UUID id;
 end
 
-// Candidate scoped factory: opens both actors and seeds cache before returning.
-// Scope owns a supervised follower, reports its failure even with idle stdin,
-// bounds all mailboxes, and cancels/joins/closes at scope exit.
-pub susp fnc open(demo.Config cfg): actors.EnrichmentScope {
-    return await actors.open_enrichment_scope<LogTailActor, SQLiteActor>(
-        cfg.db_path, cfg.log_path, cfg.window,
-        mailbox_capacity = 16, max_line_bytes = 65536
+define class FindGrouped implements actors.UnaryRequest<Map<UUID, List<demo.LogEntry>>> as
+  const List<UUID> ids;
+end
+
+define class FindUser implements actors.UnaryRequest<Option<demo.UserInfo>> as
+  const UUID id;
+end
+
+define class FindUsers implements actors.UnaryRequest<Map<UUID, demo.UserInfo>> as
+  const List<UUID> ids;
+end
+
+define serial actor LogTailActor receives Append | FindAll | FindGrouped as
+  state {
+    let collections.RingBuffer<demo.LogEntry> recent;
+  }
+
+  init(int capacity) using state.write {
+    val recent = collections.RingBuffer<demo.LogEntry>(capacity = capacity);
+    self.handle_state(critical-write |s| -> { s.recent = take! recent; });
+  }
+
+  mtd receive(ActorMail<Append | FindAll | FindGrouped> mail): void using state.read, state.write {
+    // Each arm must narrow the authentic mail's nominal request type.
+    do match mail.value over
+      is Append as request -> {
+        append(take! request.entry);
+        mail.respond_with(true).or_throw();
+      }
+      is FindAll as request -> {
+        const result = find_all(request.id);
+        mail.respond_with(result).or_throw();
+      }
+      is FindGrouped as request -> {
+        const result = find_grouped(request.ids);
+        mail.respond_with(result).or_throw();
+      }
+    end
+  }
+
+  private mtd append(demo.LogEntry entry): void using state.write {
+    self.handle_state(critical-write |s| -> { s.recent.push(take! entry); });
+  }
+
+  private mtd find_all(UUID id): List<demo.LogEntry> using state.read {
+    return self.handle_state(critical-read |s| -> demo.matches(s.recent, id));
+  }
+
+  private mtd find_grouped(List<UUID> ids): Map<UUID, List<demo.LogEntry>> using state.read {
+    // One bounded, owned grouped snapshot under a single read guard.
+    return self.handle_state(critical-read |s| -> demo.matches_grouped(s.recent, ids));
+  }
+end
+
+define serial actor SQLiteActor receives FindUser | FindUsers as
+  state {
+    let sqlite.SerialService db;
+  }
+
+  init(string path) using state.write {
+    val db = sqlite.SerialService(path, read_only = true);
+    self.handle_state(critical-write |s| -> { s.db = take! db; });
+  }
+
+  susp mtd receive(ActorMail<FindUser | FindUsers> mail): void using state.read {
+    do match mail.value over
+      is FindUser as request -> {
+        const result = await find_user(request.id);
+        mail.respond_with(result).or_throw();
+      }
+      is FindUsers as request -> {
+        const result = await find_users(request.ids);
+        mail.respond_with(result).or_throw();
+      }
+    end
+  }
+
+  private susp mtd find_user(UUID id): Option<demo.UserInfo> using state.read {
+    // Acquire an independently owned, checked broker capability, not a state loan.
+    const db = self.handle_state(critical-read |s| -> s.db.clone_ref());
+    return await db.query_optional<demo.UserInfo>(
+      "SELECT uuid, name, email FROM users WHERE uuid = ?1",
+      [id.to_string()]
     );
+  }
+
+  private susp mtd find_users(List<UUID> ids): Map<UUID, demo.UserInfo> using state.read {
+    const db = self.handle_state(critical-read |s| -> s.db.clone_ref());
+    // Candidate broker operation: one prepared IN query, bounded to 32 keys.
+    // Only placeholder syntax is generated; UUIDs are always bound parameters.
+    return await db.query_users_by_uuid<demo.UserInfo>(ids, max_keys = 32);
+  }
+end
+
+// Scope owns both actors and the supervised follower; seed messages are
+// acknowledged before exposing refs. QueryRef methods send typed requests,
+// never call actor helpers directly. Scope settles failed/cancelled replies.
+pub susp fnc open(demo.Config cfg): actors.EnrichmentScope {
+  return await actors.open_enrichment_scope<LogTailActor, SQLiteActor>(
+    cfg.db_path, cfg.log_path, cfg.window,
+    mailbox_capacity = 16, max_line_bytes = 65536
+  );
 }
