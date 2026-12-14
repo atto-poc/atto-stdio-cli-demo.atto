@@ -22,3 +22,5 @@ jobs:
         run: node formal/select_token_identity_model.mjs
       - name: Continuation credit and exhaustion mutation checks
         run: node formal/continuation_credit_model.mjs
+      - name: Functional trap and cleanup mutation checks
+        run: node formal/functional_trap_model.mjs
