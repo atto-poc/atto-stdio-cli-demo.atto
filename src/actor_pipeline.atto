@@ -7,7 +7,7 @@ import namespace services from +src/services;
 import namespace support from +src/pipeline_support;
 
 define serial actor JsonDecoder receives string emits demo.Event as
-  susp mtd receive(ActorMail<string> mail): void {
+  susp mtd receive(ActorMail<string> mail) -> void {
     await emit(demo.parse_event(mail.value));
   }
 end
@@ -21,7 +21,7 @@ define serial actor EventFilter receives demo.Event emits demo.Event as
     self.handle_state(critical-write |s| -> { s.level = take! level; });
   }
 
-  susp mtd receive(ActorMail<demo.Event> mail): void using state.read {
+  susp mtd receive(ActorMail<demo.Event> mail) -> void using state.read {
     const accepted = self.handle_state(critical-read |s| -> mail.value.level eq s.level);
     if accepted then
       await emit(take! mail.value);
@@ -44,7 +44,7 @@ define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
     });
   }
 
-  susp mtd receive(ActorMail<demo.Event> mail): void using state.read {
+  susp mtd receive(ActorMail<demo.Event> mail) -> void using state.read {
     // Acquire owned, checked query capabilities under a short read guard.
     // clone_ref is a proposed capability operation, not a raw state borrow.
     const refs = self.handle_state(critical-read |s| -> actors.EnrichmentQueryRefs(
@@ -58,12 +58,12 @@ define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
 end
 
 define serial actor JsonEncoder receives demo.EnrichedEvent emits string as
-  susp mtd receive(ActorMail<demo.EnrichedEvent> mail): void {
+  susp mtd receive(ActorMail<demo.EnrichedEvent> mail) -> void {
     await emit(support.encode_line(mail.value));
   }
 end
 
-pub susp spawns fnc main(): int {
+pub susp spawns fnc main() -> int {
   try {
     const cfg = demo.config();
     using await services.open(cfg) as scope {
