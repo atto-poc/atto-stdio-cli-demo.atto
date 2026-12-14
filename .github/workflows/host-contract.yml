@@ -33,3 +33,5 @@ jobs:
         run: node formal/staged_reply_model.mjs
       - name: Multi-request correlated settlement and mutation controls
         run: node formal/service_reply_correlation.mjs
+      - name: Grouped snapshot admission and mutation controls
+        run: node formal/grouped_snapshot_model.mjs
