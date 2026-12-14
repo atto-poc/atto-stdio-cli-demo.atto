@@ -1,6 +1,6 @@
 # Atto stdio CLI demo
 
-Four alternative **Atto target-source** implementations of a Unix JSONL enrichment CLI. They are design fixtures, not binaries or claims of current compiler support.
+Eight alternative **Atto target-source** implementations of a Unix JSONL enrichment CLI. They are design fixtures, not binaries or claims of current compiler support.
 
 | Variant | Source | Strategy |
 |---|---|---|
@@ -8,6 +8,10 @@ Four alternative **Atto target-source** implementations of a Unix JSONL enrichme
 | actors | [actors.atto](src/actors.atto) | Independent log and SQLite actors, sequential lookup |
 | tasks | [tasks.atto](src/tasks.atto) | Actor-owned resources, two concurrent lookup tasks |
 | rx | [rx.atto](src/rx.atto) | Demand-driven observable pipeline, ordered async mapping |
+| functional | [functional.atto](src/functional.atto) | Lazy functional pull pipeline |
+| flow | [flow.atto](src/flow.atto) | Explicit one-credit subscription |
+| actor pipeline | [actor_pipeline.atto](src/actor_pipeline.atto) | Typed serial actor pipe graph |
+| batched | [batched.atto](src/batched.atto) | Dense columns and bounded SQLite microbatches |
 
 Shared types and correlation logic: [common.atto](src/common.atto). API assumptions and precise lifecycle: [contract](docs/contract.md). The module paths, SQLite/tail/Rx/actor adapter interfaces and some syntax are candidate integration surfaces. Do not package these as runnable Atto commands until real compiler/runtime evidence exists.
 
@@ -28,6 +32,8 @@ python3 -m unittest discover -s tests -v
 Python is **test-only**, not an Atto CLI implementation. The suite uses actual SQLite and a bounded transition model; it does not compile Atto or prove scheduler behavior. See [verification matrix](docs/verification.md). No compiler lane is marked PASS without actual guest execution.
 
 Run the finite select/Rx lifecycle model with `node formal/select_rx_model.mjs`. It checks explicit wait vs immediate-probe behavior, credit conservation, terminal arbitration and retirement; host model only.
+
+See [V5–V8 contracts](docs/variants-v5-v8.md) for the new adapter boundaries and ordering guarantees.
 
 ## Behavioral probe for a real executable
 

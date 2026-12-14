@@ -16,3 +16,5 @@ jobs:
         run: node formal/select_rx_model.mjs
       - name: Output commit and retirement mutation checks
         run: node formal/commit_retirement_model.mjs
+      - name: Flow and actor pipe bounded model with mutation tests
+        run: node formal/flow_pipe_model.mjs

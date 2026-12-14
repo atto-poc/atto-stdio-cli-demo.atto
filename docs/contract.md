@@ -1,6 +1,6 @@
 # Candidate application contract
 
-All four source styles target the same externally observable semantics, not the same scheduling trace. These APIs are illustrative and require stdlib implementation/admission. See [Atto spec](https://github.com/atto-lang/atto-spec), especially hosted async FS, directional IO, task payloads, and bounded reactive admission.
+All eight source styles target the same externally observable semantics, not the same scheduling trace. These APIs are illustrative and require stdlib implementation/admission. See [Atto spec](https://github.com/atto-lang/atto-spec), especially hosted async FS, directional IO, task payloads, and bounded reactive admission.
 
 * One JSON object per line, UUID is a required field, decoded by a strict typed decoder (canonical UUID equality, lowercase output). No extraction of arbitrary UUID substrings yet. Reject malformed JSON/UTF-8, invalid types, duplicate keys and oversize records. Errors terminate nonzero on stderr; previously emitted lines are not rolled back.
 * Window N=1..10000, default 100. Tail opens one file snapshot/cursor, reads last N complete lines, seeds cache and continues at exactly the cursor boundary; partial lines wait for newline. Rotation/truncation requires a documented cursor protocol or explicit error, never silent loss. Max line 64 KiB; total retained payloads, snapshots, mailbox credits and pending operations have finite quotas; oversized DB fields fail. No infinite retry. Initial scan uses bounded storage and no unbounded whole-file allocation.
@@ -14,6 +14,8 @@ All four source styles target the same externally observable semantics, not the 
 ## Candidate adapters to implement
 
 std.io lines/write_line; std.fs tail/initial_lines + cursor rotation; std.db.sqlite Connection and SerialService; std.cli typed options; strict JSON/UUID; bounded RingBuffer; typed ActorSystem EnrichmentScope (including open/seed/read_or_fail/run_or_fail/cancel/retire); std.rx Observable.from_stream, concat_map_async, demand-aware sink. This is a requirements list, not declarations that these exist in the standard library. Resolve imports, modifiers, struct construction and adapter signatures against actual compiler implementation before promoting fixtures.
+
+V5–V8 specialize admission, snapshot boundaries and failure-prefix semantics as described in [variants-v5-v8.md](variants-v5-v8.md). For the same static SQLite and log snapshot and valid finite input, all eight target the same ordered output. Under live updates, batch snapshots differ; there is no cross-source transaction or scheduling-equivalence guarantee.
 
 ## Host oracle data bounds
 
