@@ -31,3 +31,5 @@ jobs:
         run: node formal/receive_only_model.mjs
       - name: Staged reply commit boundary
         run: node formal/staged_reply_model.mjs
+      - name: Multi-request correlated settlement and mutation controls
+        run: node formal/service_reply_correlation.mjs

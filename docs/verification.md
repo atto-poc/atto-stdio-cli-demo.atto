@@ -64,3 +64,25 @@ The separate `formal/cleanup_precedence_model.mjs` tests 216 combinations of bod
 ## Staged reply commit boundary
 
 Run `node formal/staged_reply_model.mjs`. Independent finite abstract model: two incarnations, one pending request per incarnation, staging, successful or failed turn return, cancellation and restart. Staging itself is not observable settlement; successful return commits only a staged reply; missing staged reply fails; a failed/cancelled turn cannot publish success; settled history cannot be rewritten or duplicated. Stale incarnation attempts stutter. Results: {"states":72,"edges":648,"commits":9,"stale":288,"failedAfterStage":9,"revokedAfterStage":9}. Mutants: [{"m":"stale","reason":"stale authority changed state"},{"m":"early_publish","reason":"staging published reply"},{"m":"publish_on_failure","reason":"failed turn published reply"},{"m":"duplicate","reason":"terminal replay"}]. The model deliberately omits values, typed mailbox lowering, resource accounting and scheduler/liveness guarantees. Java reply registry execution is separate and does not establish staged turn semantics.
+
+## Multi-request reply correlation and admission
+
+The exact merged `service_reply_model.mjs` blob
+`9b5d08ffc695751fe367bd45431d7c1df518a8d7` was executed locally with Node
+22.16.0: 420,175 transitions, three detected mutant controls.
+The new `service_reply_correlation.mjs` adds two concurrent logical requests,
+two response types, three ticket IDs per generation, two generations and a
+six-action exploration horizon. Local Node 22.16.0 executed exact blob
+`5e00391705e31f0808269be6ebec9e677dd2cd0d`: 3,152 states, 25,272 edges,
+21,611 stuttering edges and 2,574 settlement-producing edges. Six deliberately
+incorrect variants (capacity, stale generation, wrong ID, wrong type,
+duplicate settlement and lost restart cancellation) were detected. This is
+bounded logical-ledger evidence, not proof of authenticated mail, physical
+retirement, actual actor scheduling, cancellation progress or guest lowering.
+No source-organization CI or private mirror execution is claimed.
+
+The model's reply action denotes final logical commitment, **not** the call
+to `respond_with` that stages a response inside a running turn. The merged
+`staged_reply_model.mjs` independently checks the stage/commit boundary;
+no failure after staging may be reported as successful. The correlation
+model's capacity is logical pending requests, not physical I/O credits.
