@@ -19,7 +19,11 @@ class TailCursor:
         self.pending = bytearray()
         self.recent = deque(maxlen=capacity)
         try:
-            self._read_to(os.fstat(self.file.fileno()).st_size)
+            end = os.fstat(self.file.fileno()).st_size
+            self._read_to(end)
+            # Do not expose a seeded cache from a pathname that was replaced
+            # or observably truncated during the initial scan.
+            self._check_path()
         except BaseException:
             self.close()
             raise
@@ -42,15 +46,16 @@ class TailCursor:
                         raise ValueError("line too long")
                     self.pending.append(byte)
 
+    def _check_path(self):
+        current = self.path.stat()
+        if self._identity(current) != self.identity or current.st_size < self.file.tell():
+            raise OSError("log replaced or truncated")
+        return current.st_size
+
     def poll(self):
         try:
-            stat = self.path.stat()
-            if self._identity(stat) != self.identity or stat.st_size < self.file.tell():
-                raise OSError("log replaced or truncated")
-            self._read_to(stat.st_size)
-            after = self.path.stat()
-            if self._identity(after) != self.identity or after.st_size < self.file.tell():
-                raise OSError("log changed during poll")
+            self._read_to(self._check_path())
+            self._check_path()
             return tuple(self.recent)
         except BaseException:
             self.close()
@@ -119,6 +124,47 @@ class HostIO(unittest.TestCase):
         with self.assertRaises(OSError):
             c.poll()
         self.assertTrue(c.file.closed)
+
+    def test_seed_replacement_cannot_publish_stale_cache(self):
+        self.path.write_bytes(b"a\nb\n")
+        seen = []
+        class ReplacedDuringSeed(TailCursor):
+            def _read_to(self, end):
+                seen.append(self.file)
+                super()._read_to(end)
+                self.path.rename(self.path.with_suffix(".old"))
+                self.path.write_bytes(b"new\n")
+        with self.assertRaises(OSError):
+            ReplacedDuringSeed(self.path, chunk=1)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0].closed)
+
+    def test_seed_truncation_cannot_publish_stale_cache(self):
+        self.path.write_bytes(b"a\nb\n")
+        seen = []
+        class TruncatedDuringSeed(TailCursor):
+            def _read_to(self, end):
+                seen.append(self.file)
+                super()._read_to(end)
+                self.path.write_bytes(b"a")
+        with self.assertRaises(OSError):
+            TruncatedDuringSeed(self.path)
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(seen[0].closed)
+
+    def test_seed_append_is_consumed_once_at_next_poll(self):
+        self.path.write_bytes(b"a\nb")
+        class AppendedDuringSeed(TailCursor):
+            def _read_to(self, end):
+                super()._read_to(end)
+                if end == 3:
+                    with self.path.open("ab") as writer:
+                        writer.write(b"\nc\n")
+        cursor = AppendedDuringSeed(self.path, capacity=2, chunk=1)
+        self.addCleanup(cursor.close)
+        self.assertEqual(tuple(cursor.recent), ("a",))
+        self.assertEqual(cursor.poll(), ("b", "c"))
+        self.assertEqual(cursor.poll(), ("b", "c"))
 
     def test_readonly_database(self):
         path = Path(self.tmp.name) / "users.sqlite"
