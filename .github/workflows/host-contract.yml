@@ -29,3 +29,5 @@ jobs:
 
       - name: Receive-only staged reply and guard model
         run: node formal/receive_only_model.mjs
+      - name: Staged reply commit boundary
+        run: node formal/staged_reply_model.mjs
