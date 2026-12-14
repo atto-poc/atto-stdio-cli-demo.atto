@@ -35,6 +35,20 @@ class GuestProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(child('import sys; print("debug", file=sys.stderr)'), b"", [])
 
+    def test_real_pipe_and_eof(self):
+        data = b"x" * 131072
+        status, out, err = invoke(child('import os, stat, sys; assert stat.S_ISFIFO(os.fstat(0).st_mode); sys.stdout.buffer.write(sys.stdin.buffer.read())'), data)
+        self.assertEqual((status, out, err), (0, data, b""))
+
+    def test_early_success_without_input_delivery(self):
+        with self.assertRaisesRegex(ValueError, "input delivery"):
+            invoke(child('pass'), b"x" * 1048576)
+
+    def test_full_duplex_no_pipe_deadlock(self):
+        data = b"x" * 131072
+        status, out, err = invoke(child('import sys; sys.stdout.buffer.write(b"y" * 131072); sys.stdout.flush(); sys.stderr.buffer.write(sys.stdin.buffer.read())'), data)
+        self.assertEqual((status, out, err), (0, b"y" * 131072, data))
+
     def test_timeout(self):
         with self.assertRaises((TimeoutError, __import__('subprocess').TimeoutExpired)):
             invoke(child('import time; time.sleep(60)'), b"", timeout=0.1)

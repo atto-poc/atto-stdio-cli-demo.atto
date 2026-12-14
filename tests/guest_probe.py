@@ -39,41 +39,60 @@ def json_lines(data):
 def invoke(command, data, timeout=5, limit=1048576):
     if not command or not 0 < timeout <= 300 or not 0 < limit <= 16777216:
         raise ValueError("invalid execution bounds")
-    with tempfile.TemporaryFile() as stdin:
-        stdin.write(data)
-        stdin.seek(0)
-        with subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, start_new_session=True) as child:
-            deadline = time.monotonic() + timeout
-            buffers = [bytearray(), bytearray()]
-            try:
-                with selectors.DefaultSelector() as sel:
-                    sel.register(child.stdout, selectors.EVENT_READ, 0)
-                    sel.register(child.stderr, selectors.EVENT_READ, 1)
-                    while sel.get_map():
-                        remaining = deadline - time.monotonic()
-                        if remaining <= 0:
-                            raise TimeoutError("guest deadline exceeded")
-                        for key, _ in sel.select(remaining):
-                            chunk = os.read(key.fd, 8192)
-                            if not chunk:
-                                sel.unregister(key.fileobj)
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, start_new_session=True) as child:
+        deadline = time.monotonic() + timeout
+        buffers = [bytearray(), bytearray()]
+        offset = 0
+        try:
+            with selectors.DefaultSelector() as sel:
+                sel.register(child.stdout, selectors.EVENT_READ, 0)
+                sel.register(child.stderr, selectors.EVENT_READ, 1)
+                os.set_blocking(child.stdin.fileno(), False)
+                if data:
+                    sel.register(child.stdin, selectors.EVENT_WRITE, 2)
+                else:
+                    child.stdin.close()
+                while sel.get_map():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("guest deadline exceeded")
+                    for key, _ in sel.select(remaining):
+                        if key.data == 2:
+                            try:
+                                offset += os.write(key.fd, data[offset:offset + 8192])
+                            except BlockingIOError:
                                 continue
-                            target = buffers[key.data]
-                            if len(target) + len(chunk) > limit:
-                                raise ValueError("guest output limit exceeded")
-                            target.extend(chunk)
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("guest deadline exceeded")
-                return child.wait(timeout=remaining), *map(bytes, buffers)
-            except BaseException:
-                try:
-                    os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                child.wait()
-                raise
+                            except BrokenPipeError:
+                                sel.unregister(key.fileobj)
+                                child.stdin.close()
+                                continue
+                            if offset == len(data):
+                                sel.unregister(key.fileobj)
+                                child.stdin.close()
+                            continue
+                        chunk = os.read(key.fd, 8192)
+                        if not chunk:
+                            sel.unregister(key.fileobj)
+                            continue
+                        target = buffers[key.data]
+                        if len(target) + len(chunk) > limit:
+                            raise ValueError("guest output limit exceeded")
+                        target.extend(chunk)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("guest deadline exceeded")
+            status = child.wait(timeout=remaining)
+            if status == 0 and offset != len(data):
+                raise ValueError("guest exited before input delivery")
+            return status, *map(bytes, buffers)
+        except BaseException:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+            raise
 
 
 def check(command, data, expected, *, fail=False, timeout=5):
