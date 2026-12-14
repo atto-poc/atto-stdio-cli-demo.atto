@@ -18,4 +18,6 @@ jobs:
           z3 --version
           z3 formal/cleanup_precedence.smt2 | tee /tmp/cleanup-results
           printf 'unsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\n' | diff -u - /tmp/cleanup-results
+          z3 formal/select_plan_arbitration.smt2 | tee /tmp/plan-results
+          printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat\nunsat\nsat\nsat\nsat\nsat\nsat\nsat\nsat\nsat\n' | diff -u - /tmp/plan-results
           git log -1 --format='EXECUTED_HEAD_TREE %H %T'
