@@ -17,7 +17,8 @@ define serial actor EventFilter receives demo.Event emits demo.Event as
     init(string level) { self.level = level; }
 
     susp receive(ActorMail<demo.Event> mail): void {
-        if mail.value.level eq level then
+        const accepted = handle_state(critical-read |s| -> mail.value.level eq s.level);
+        if accepted then
             await emit(take! mail.value);
         fi
     }
@@ -35,8 +36,13 @@ define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
     }
 
     susp receive(ActorMail<demo.Event> mail): void {
-        const row = await support.join_event(take! mail.value, logs, db);
-        if !matched_only or row.user.is_some() or !row.recent_logs.is_empty() then
+        // Acquire owned, checked query capabilities under a short read guard.
+        // clone_ref is a proposed capability operation, not a raw state borrow.
+        const refs = handle_state(critical-read |s| -> actors.EnrichmentQueryRefs(
+            logs = s.logs.clone_ref(), db = s.db.clone_ref(), matched_only = s.matched_only
+        ));
+        const row = await support.join_event(take! mail.value, refs.logs, refs.db);
+        if !refs.matched_only or row.user.is_some() or !row.recent_logs.is_empty() then
             await emit(take! row);
         fi
     }
