@@ -20,3 +20,5 @@ jobs:
         run: node formal/flow_pipe_model.mjs
       - name: Select subscription identity mutation checks
         run: node formal/select_token_identity_model.mjs
+      - name: Functional trap and cleanup mutation checks
+        run: node formal/functional_trap_model.mjs
