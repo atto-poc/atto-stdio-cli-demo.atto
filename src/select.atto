@@ -40,7 +40,7 @@ pub susp fnc run() -> int {
              on None -> 0,
              on Some(line) -> {
                const event = demo.parse_event(line);
-               if event.level eq cfg.level then
+               if event.level eq cfg.level do
                  const snapshot = demo.matches(recent, event.uuid);
                  const user = await demo.find_user(db, event.uuid);
                  demo.emit(demo.EnrichedEvent(
