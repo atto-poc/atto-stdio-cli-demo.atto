@@ -42,7 +42,7 @@ pub susp fnc run() -> int {
               lines, schema = demo.Event, level = cfg.level
             );
 
-            if !columns.ids.is_empty() then
+            if !columns.ids.is_empty() do
               // Query DISTINCT keys in one prepared IN statement.
               // Candidate adapter builds only placeholder syntax,
               // binds UUID values, validates and caps returned rows.
