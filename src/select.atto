@@ -14,7 +14,7 @@ pub susp fnc main() -> int {
       stdio.err.write_line(err.message);
       return 1;
     }
-  end;
+  end.
 }
 
 
@@ -37,7 +37,7 @@ pub susp fnc run() -> int {
          }
          when input >> val result -> {
            do match result.or_throw() over
-             on None -> { return 0; }
+             on None -> 0,
              on Some(line) -> {
                const event = demo.parse_event(line);
                if event.level eq cfg.level then
@@ -50,7 +50,7 @@ pub susp fnc run() -> int {
                    ), cfg);
                fi
              }
-           end;
+           end.
          }
        }
      }
