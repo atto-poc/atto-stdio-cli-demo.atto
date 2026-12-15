@@ -19,7 +19,7 @@ pub susp fnc main() -> int {
 pub susp fnc run() -> int {
   const cfg = demo.config();
   using await services.open(cfg) as scope {
-    using stdio.in.lines() as input {
+    using stdio.in.lines() as @input {
       val source = flow.Flow.from_stream(input, capacity = 1, max_bytes = 65536);
 
       using source.subscribe() as sub {
@@ -30,9 +30,9 @@ pub susp fnc run() -> int {
 
           do match next over
             on None -> { return 0; }
-            on Some(line) -> {
+            on Some.(line) -> {
               const event = demo.parse_event(line);
-              if event.level eq cfg.level then
+              if event.level eq cfg.level do
                 const row = await support.join_event(
                   event, scope.log_ref(), scope.db_ref()
                 );
