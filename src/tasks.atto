@@ -6,8 +6,8 @@ import namespace stdio from std.io;
 pub susp fnc main() -> int {
   const Result<int, Error> result = trap! await run();
   return match result over
-    on Ok(code) -> code,
-    on Err(err) -> {
+    on Ok.(code) -> code,
+    on Err.(err) -> {
       stdio.err.write_line(err.message);
       return 1;
     }
@@ -23,7 +23,7 @@ pub susp fnc run() -> int {
         const next = await scope.read_or_fail(input);
         do match next over
           on None -> { return 0; }
-          on Some(line) -> {
+          on Some.(line) -> {
             const event = demo.parse_event(line);
             if event.level eq cfg.level do
               // Capture Copy UUID and checked actor references, not mutable state.
