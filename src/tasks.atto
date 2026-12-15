@@ -25,7 +25,7 @@ pub susp fnc run() -> int {
           on None -> { return 0; }
           on Some(line) -> {
             const event = demo.parse_event(line);
-            if event.level eq cfg.level then
+            if event.level eq cfg.level do
               // Capture Copy UUID and checked actor references, not mutable state.
               const id = event.uuid;
               const db = scope.db_ref();
