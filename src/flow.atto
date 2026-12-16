@@ -18,11 +18,11 @@ pub susp fnc main() -> int {
 
 pub susp fnc run() -> int {
   const cfg = demo.config();
-  using await services.open(cfg) as scope {
+  using await services.open(cfg) as @scope {
     using stdio.in.lines() as @input {
       val source = flow.Flow.from_stream(input, capacity = 1, max_bytes = 65536);
 
-      using source.subscribe() as sub {
+      using source.subscribe() as @sub {
         loop {
           // Exactly one credit; next_or_fail propagates ERROR/CANCELLED.
           sub.request(1);
