@@ -8,13 +8,13 @@ import namespace support from +src/pipeline_support;
 pub susp fnc main() -> int {
   const Result<int, Error> x = trap! await get();
   return match x over
-    on Ok(code) -> {
+    on Ok.(code) -> {
       return match code over
         on 0 -> 0,
         on _ -> 1,
       end;
     }
-    on Err(err) -> {
+    on Err.(err) -> {
       stdio.err.write_line(err.message);
       return 1;
     }
