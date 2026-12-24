@@ -1,10 +1,12 @@
+// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
+// Target: eventually compile+run; not yet compiler-verified.
 // V8 TARGET SOURCE: bounded data-oriented microbatch; candidate host interfaces.
-import namespace stdio from std.io;
-import namespace sqlite from std.db.sqlite;
-import namespace collections from std.collections;
-import namespace stream from std.stream;
-import namespace demo from +src/common;
-import namespace services from +src/services;
+import "std/io" as stdio;
+import "std/db/sqlite" as sqlite;
+import "std/collections" as collections;
+import "std/stream" as stream;
+import "src/common" as demo;
+import "src/services" as services;
 
 define struct EventColumns as
   Array<UUID> ids;
@@ -12,7 +14,7 @@ define struct EventColumns as
   Array<string> messages;
 end
 
-pub susp fnc main() -> int {
+pub suspends fnc main(): int {
   const Result<int, Error> result = trap! await run();
   return match result over
     on Ok(code) -> code,
@@ -23,7 +25,7 @@ pub susp fnc main() -> int {
   end;
 }
 
-pub susp fnc run() -> int {
+pub suspends fnc run(): int {
   const cfg = demo.config();
   using await services.open(cfg) as scope {
     using stdio.in.lines() as input {
@@ -34,7 +36,7 @@ pub susp fnc run() -> int {
           input, max_items = 32, max_bytes = 2097152
         );
 
-        do match next over
+        match next over
           on None -> { return 0; }
           on Some(lines) -> {
             // Dense bounded columns; no per-record task.
@@ -42,7 +44,7 @@ pub susp fnc run() -> int {
               lines, schema = demo.Event, level = cfg.level
             );
 
-            if !columns.ids.is_empty() do
+            if !columns.ids.is_empty() then
               // Query DISTINCT keys in one prepared IN statement.
               // Candidate adapter builds only placeholder syntax,
               // binds UUID values, validates and caps returned rows.
@@ -53,7 +55,7 @@ pub susp fnc run() -> int {
               // owned grouped results charged against graph byte quota.
               const logs = await scope.logs.find_grouped(unique);
 
-              for let i = 0; i < columns.ids.length; set i++ {
+              for i in 0..columns.ids.length {
                 const id = columns.ids[i];
                 const event = demo.Event(
                   uuid = id, level = columns.levels[i],

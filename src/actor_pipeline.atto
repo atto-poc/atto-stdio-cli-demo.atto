@@ -1,13 +1,15 @@
+// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
+// Target: eventually compile+run; not yet compiler-verified.
 // V7 TARGET SOURCE: explicit typed actor pipe, one serial worker per stage.
 // Candidate await emit, constructor and scoped PipeHandle interfaces.
-import namespace stdio from std.io;
-import namespace actors from std.actors;
-import namespace demo from +src/common;
-import namespace services from +src/services;
-import namespace support from +src/pipeline_support;
+import "std/io" as stdio;
+import "std/actors" as actors;
+import "src/common" as demo;
+import "src/services" as services;
+import "src/pipeline_support" as support;
 
 define serial actor JsonDecoder receives string emits demo.Event as
-  susp mtd receive(ActorMail<string> mail) -> void {
+  receive(ActorMail<string> mail) -> void {
     await emit(demo.parse_event(mail.value));
   }
 end
@@ -21,7 +23,7 @@ define serial actor EventFilter receives demo.Event emits demo.Event as
     self.handle_state(critical-write |s| -> { s.level = take! level; });
   }
 
-  susp mtd receive(ActorMail<demo.Event> mail) -> void using state.read {
+  receive(ActorMail<demo.Event> mail) -> void using state.read {
     const accepted = self.handle_state(critical-read |s| -> mail.value.level eq s.level);
     if accepted then
       await emit(take! mail.value);
@@ -44,7 +46,7 @@ define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
     });
   }
 
-  susp mtd receive(ActorMail<demo.Event> mail) -> void using state.read {
+  receive(ActorMail<demo.Event> mail) -> void using state.read {
     // Acquire owned, checked query capabilities under a short read guard.
     // clone_ref is a proposed capability operation, not a raw state borrow.
     const refs = self.handle_state(critical-read |s| -> actors.EnrichmentQueryRefs(
@@ -58,12 +60,12 @@ define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
 end
 
 define serial actor JsonEncoder receives demo.EnrichedEvent emits string as
-  susp mtd receive(ActorMail<demo.EnrichedEvent> mail) -> void {
+  receive(ActorMail<demo.EnrichedEvent> mail) -> void {
     await emit(support.encode_line(mail.value));
   }
 end
 
-pub susp spawns fnc main() -> int {
+pub suspends fnc main(): int {
   const Result<int, Error> result = trap! await run();
   return match result over
     on Ok(code) -> code,
@@ -74,7 +76,7 @@ pub susp spawns fnc main() -> int {
   end;
 }
 
-pub susp spawns fnc run() -> int {
+pub suspends fnc run(): int {
   const cfg = demo.config();
   using await services.open(cfg) as scope {
     using stdio.in.lines() as input {

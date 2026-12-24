@@ -1,10 +1,12 @@
+// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
+// Target: eventually compile+run; not yet compiler-verified.
 // TARGET SOURCE: shared schema and candidate host adapters; not guest certified.
-import namespace json from std.json;
-import namespace sqlite from std.db.sqlite;
-import namespace cli from std.cli;
-import namespace fs from std.fs;
-import namespace stdio from std.io;
-import namespace collections from std.collections;
+import "std/json" as json;
+import "std/db/sqlite" as sqlite;
+import "std/cli" as cli;
+import "std/fs" as fs;
+import "std/io" as stdio;
+import "std/collections" as collections;
 
 define pub struct Event as
   UUID uuid;
@@ -38,7 +40,7 @@ define pub struct Config as
   bool matched_only;
 end
 
-pub fnc config() -> Config {
+pub fnc config(): Config {
   // Candidate typed CLI adapter; rejects unknown/missing flags.
   const args = cli.parse();
   const n = args.get_int("window", default = 100);
@@ -54,11 +56,11 @@ pub fnc config() -> Config {
   );
 }
 
-pub fnc parse_event(string line) -> Event {
+pub fnc parse_event(string line): Event {
   return json.decode<Event>(line);
 }
 
-pub fnc parse_log(string line) -> LogEntry {
+pub fnc parse_log(string line): LogEntry {
   return json.decode<LogEntry>(line);
 }
 
@@ -85,14 +87,14 @@ pub fnc matches_grouped(
   return groups;
 }
 
-pub susp fnc find_user(sqlite.Connection db, UUID id) -> Option<UserInfo> {
+pub suspends fnc find_user(sqlite.Connection db, UUID id) -> Option<UserInfo> {
   return await db.query_optional<UserInfo>(
     "SELECT uuid, name, email FROM users WHERE uuid = ?1",
     [id.to_string()]
   );
 }
 
-pub fnc emit(EnrichedEvent row, Config cfg) -> void {
+pub fnc emit(EnrichedEvent row, Config cfg): void {
   if cfg.matched_only and row.user.is_none() and row.recent_logs.is_empty() then
     return;
   fi
