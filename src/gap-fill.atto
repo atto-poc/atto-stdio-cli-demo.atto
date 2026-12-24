@@ -1,0 +1,48 @@
+// Design fixture, not a compiler claim.
+// Gap-fill coverage: telemetry-tracing, aot-zero-gc.
+// Extends src/common.atto and the pipeline modules in the same dialect.
+import namespace stdio from std.io;
+import namespace telemetry from std.telemetry;
+
+// --- telemetry-tracing -----------------------------------------------------------
+// First-class telemetry construct (spec 03-functions-and-effects): `using`
+// spans, reusing the existing `using` keyword — no telemetry-specific keyword,
+// decorator or wrapper. Disabled instrumentation is a clock-free,
+// allocation-free no-op scope; expensive attribute construction is guarded
+// with is_recording().
+fnc run_command(string name): int {
+  stdio.println(name);
+  return 0;
+}
+
+fnc traced_command(string name): int {
+  using telemetry.span("cli.command") as span {
+    span.set_attribute("cli.name", name);
+    if span.is_recording() do
+      span.set_attribute("cli.verbose", true);
+    fi
+    let int rc = run_command(name);
+    span.set_attribute("cli.exit", rc);
+    return rc;
+  }
+}
+
+// --- aot-zero-gc -------------------------------------------------------------------
+// Spec 24 (AOT, zero-GC and controlled dynamism): the CLI ships as a sealed
+// closed-world AOT binary — every reachable implementation, dispatch edge and
+// macro expansion known to the linker at build time, no runtime evaluation or
+// JIT fallback. Guest-owned allocations are reclaimed deterministically; no
+// guest tracing collector is required. JIT/interpreter profiles remain valid
+// where explicitly selected, never advertised as full guest AOT.
+define pub struct BuildProfile as
+  bool aot;
+  bool zero_gc;
+  bool jit;
+
+pub fnc gap_fill(): BuildProfile {
+  val int rc = traced_command("status");
+  if rc != 0 do
+    return BuildProfile(aot: false, zero_gc: false, jit: true);
+  fi
+  return BuildProfile(aot: true, zero_gc: true, jit: false);
+}

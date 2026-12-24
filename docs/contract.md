@@ -28,7 +28,7 @@ All nine entry points submit ordinary stderr records without an explicit `await`
 ## Sealed service actors and mailbox requests
 
 `LogTailActor` and `SQLiteActor` each declare exactly one inline `state { ... }`
-schema and one runtime-only `mtd receive(ActorMail<T>)` entry. Constructors
+schema and one runtime-only `receive(ActorMail<T>)` entry. Constructors
 initialize state before activation; helpers are private, never callable through
 an actor reference. The runtime enters receive via admitted DATA mail only;
 neither a direct external invocation of receive nor a public helper is allowed.

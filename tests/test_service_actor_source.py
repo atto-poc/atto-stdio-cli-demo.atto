@@ -13,7 +13,7 @@ class ServiceActorSource(unittest.TestCase):
                          [("LogTailActor", "Append | FindAll | FindGrouped"), ("SQLiteActor", "FindUser | FindUsers")])
         for name, msg, body in actors:
             self.assertEqual(len(re.findall(r"(?m)^  state \{", body)), 1, name)
-            self.assertEqual(len(re.findall(r"(?m)^  (?:susp )?mtd receive\(ActorMail<" + re.escape(msg) + r"> mail\)", body)), 1, name)
+            self.assertEqual(len(re.findall(r"(?m)^  (?:susp )?receive\(ActorMail<" + re.escape(msg) + r"> mail\)", body)), 1, name)
             self.assertNotRegex(body, r"(?m)^  (?:pub|external)\s")
             for line in body.splitlines():
                 if re.match(r"^  .*\bmtd\b", line) and "mtd receive(" not in line:
@@ -37,7 +37,7 @@ class ServiceActorSource(unittest.TestCase):
         self.assertEqual([name for name, _ in actors],
                          ["JsonDecoder", "EventFilter", "UUIDEnricher", "JsonEncoder"])
         for name, body in actors:
-            self.assertEqual(body.count("mtd receive("), 1, name)
+            self.assertEqual(body.count("receive("), 1, name)
             self.assertEqual(body.count("  state {"),
                              int(name in ("EventFilter", "UUIDEnricher")), name)
             self.assertNotRegex(body, r"(?m)^  (?:pub|external)\s")
