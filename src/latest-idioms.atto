@@ -1,0 +1,156 @@
+// Design fixture, not a compiler claim.
+// Latest-syntax coverage: unit-variant enum command dispatch with total match,
+// guard scopes and LIFO defer, *gen generators with yield* delegation,
+// raises/throws with recover and try/catch/finally, and trait/interface
+// composition with a static factory.
+// Extends src/common.atto in the same dialect; not guest certified.
+import namespace stdio from std.io;
+
+// --- enum command dispatch ----------------------------------------------------
+// Unit-variant enums plus a total match: every variant has its own arm and the
+// wildcard arm backstops exhaustiveness, so adding a variant forces every
+// dispatch site to be revisited.
+define enum Command as
+  Status
+  Sync
+  Reset
+  Shutdown
+end
+
+fnc describe_command(command: Command): void {
+  do match<void> command over
+    on Command.Status -> { stdio.println("status: report counters and exit codes"); }
+    on Command.Sync -> { stdio.println("sync: settle pending mailboxes and drain replies"); }
+    on Command.Reset -> { stdio.println("reset: drop local state and re-seed from snapshot"); }
+    on Command.Shutdown -> { stdio.println("shutdown: drain both stdio endpoints, then stop"); }
+    on _ -> { stdio.println("unknown command"); }
+  end
+}
+
+// --- guard and defer ----------------------------------------------------------
+// A guard has no else: its block runs only when the predicate is false and must
+// leave the scope with a typed outcome. Defer registers LIFO cleanup that runs
+// exactly once on unwind or return.
+fnc require_window(int window): int {
+  guard window >= 1 {
+    throw! new Error("window must be at least 1");
+  }
+  guard window <= 10000 {
+    throw! new Error("window must be at most 10000");
+  }
+  return window;
+}
+
+fnc with_cleanup(int window): int {
+  defer || -> { stdio.println("defer: close trace span"); };
+  defer || -> { stdio.println("defer: release window slot"); };
+  val checked = require_window(window);
+  stdio.println("defer: running with window " + checked.to_string());
+  return checked;
+}
+
+// --- generators ----------------------------------------------------------------
+// Explicit *gen declarations with yield and yield* delegation, consumed with
+// for-in. Ownership and cancellation need conformance; this is source-only.
+fnc *gen countdown(int n): Generator<int> {
+  let mut int i = n;
+  while i >= 1 do
+    yield i;
+    set i <- i - 1;
+  done
+}
+
+fnc *gen countdown_with_replay(int n): Generator<int> {
+  yield 0;
+  yield* countdown(n);
+  yield 0;
+}
+
+fnc sum_countdown(int n): int {
+  let mut int sum = 0;
+  for value in countdown_with_replay(n) do
+    set sum <- sum + value;
+  done
+  return sum;
+}
+
+// --- raises, throws and recover ------------------------------------------------
+// raises declares the typed failure a call may propagate. recover installs a
+// handler invoked only when a raise or throw escapes every matching catch in
+// the active caller chain; defer still runs on the recovery path, and recovery
+// returns the invocation's result rather than resuming after the failure.
+fnc escalate(int window): int raises(Error) {
+  if window == 0 do
+    raise new Error("zero window escalates");
+  fi
+  return require_window(window);
+}
+
+fnc recover_escalation(): int {
+  recover (|string context| -> |err, c| -> {
+    stdio.println("recover: " + context + " -> " + err.message);
+    return 9;
+  })("zero window");
+  defer || -> { stdio.println("recover: cleanup ran exactly once"); };
+  return escalate(0);
+}
+
+fnc catch_first(): int {
+  try {
+    return escalate(0);
+  } catch (Error e) {
+    stdio.println("catch: handled " + e.message);
+    return 21;
+  } finally {
+    stdio.println("finally: ran on every path");
+  }
+}
+
+// --- traits and interfaces ------------------------------------------------------
+// An interface declares signatures without bodies; a trait may supply defaults.
+// A class implements both, and a static factory keeps construction intent at
+// the call site.
+define pub interface Schedulable as
+  priority(): int;
+end
+
+define pub trait Audited as
+  audit_label(): string {
+    return "audited";
+  }
+end
+
+define class SyncJob implements Schedulable, Audited as
+  string name: "unnamed";
+  int level: 0;
+
+  constructor(string name, int level) {
+    set self.name <- name;
+    set self.level <- level;
+  }
+
+  pub priority(): int {
+    return self.level;
+  }
+
+  pub static fnc nightly(): SyncJob {
+    return new SyncJob("nightly-sync", 1);
+  }
+end
+
+// --- driver ----------------------------------------------------------------------
+pub fnc latest_idioms(): int {
+  describe_command(Command.Sync);
+  describe_command(Command.Shutdown);
+  val rc = with_cleanup(64);
+  stdio.println("idioms: window " + rc.to_string());
+  stdio.println("idioms: countdown sum " + sum_countdown(4).to_string());
+  stdio.println("idioms: recovered " + recover_escalation().to_string());
+  stdio.println("idioms: caught " + catch_first().to_string());
+  val job = new SyncJob("manual-sync", 3);
+  stdio.println("idioms: " + job.name + " priority " + job.priority().to_string());
+  stdio.println("idioms: " + job.audit_label());
+  val nightly = SyncJob.nightly();
+  stdio.println("idioms: " + nightly.name + " priority " + nightly.priority().to_string());
+  return 0;
+}

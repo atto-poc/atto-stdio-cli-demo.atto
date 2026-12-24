@@ -124,7 +124,7 @@ class Contract(unittest.TestCase):
         for variant in ("select", "select-plan", "actors", "tasks", "rx", "functional", "flow", "actor_pipeline", "batched"):
             with self.subTest(variant=variant):
                 source = (ROOT / "src" / (variant + ".atto")).read_text()
-                self.assertRegex(source, r"(?m)^pub susp (?:spawns )?fnc main\(\) -> int \{")
+                self.assertRegex(source, r"(?m)^pub suspends fnc main\(\): int \{")
 
     def test_select_plan_source_contract(self):
         source = (ROOT / "src" / "select-plan.atto").read_text()
@@ -135,7 +135,7 @@ class Contract(unittest.TestCase):
         self.assertLess(source.index("SelectPlan.from_list("), source.index("loop {"))
         self.assertEqual(source.count("await select fair from plan"), 1)
         self.assertNotRegex(source, r"(?m)^\s*(?:do|try|nb)\s+select\b")
-        self.assertIn("do match selected.index over", source)
+        self.assertIn("do match<void> selected.index over", source)
         self.assertIn("on 0 ->", source)
         self.assertIn("on 1 ->", source)
         self.assertIn("on None -> { return 0; }", source)
