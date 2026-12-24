@@ -8,8 +8,8 @@ import namespace stdio from std.io;
 pub suspends fnc main(): int {
   const Result<int, Error> result = trap! await run();
   return match result over
-    on Ok.(code) -> code,
-    on Err.(err) -> {
+    on Ok.(-> code) -> code,
+    on Err.(-> err) -> {
       stdio.err.write_line(err.message);
       return 1;
     }
