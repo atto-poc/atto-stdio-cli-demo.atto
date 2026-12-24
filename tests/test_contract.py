@@ -149,7 +149,7 @@ class Contract(unittest.TestCase):
                 self.assertEqual(source.count("trap! await "), 1)
                 self.assertNotRegex(source, r"(?m)^\s*try\s*\{|\}\s*(?:catch|finally)\b")
                 self.assertLess(source.index("trap! await "), source.index("stdio.err.write_line(err.message);"))
-                self.assertRegex(source, r"on Err\(err\) -> \{\s*stdio.err.write_line\(err.message\);\s*return 1;")
+                self.assertRegex(source, r"on Err\.\(err\) -> \{\s*stdio.err.write_line\(err.message\);\s*return 1;")
 
     def test_golden(self):
         expected = [json.loads(x) for x in self.fixture("expected.jsonl")]
