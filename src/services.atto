@@ -3,10 +3,10 @@
 // TARGET SOURCE: sealed actor state and typed mailbox request/reply.
 // Nominal UnaryRequest, runtime reply sidecar and broker APIs are target-only.
 // Each serial actor has exactly one runtime-entered DATA receive method.
-import "src/common" as demo;
-import "std/db/sqlite" as sqlite;
-import "std/collections" as collections;
-import "std/actors" as actors;
+import namespace demo from +src/common;
+import namespace sqlite from std.db.sqlite;
+import namespace collections from std.collections;
+import namespace actors from std.actors;
 
 // Requests contain data only; the runtime binds the reply to admitted mail.
 define class Append implements actors.UnaryRequest<bool> as

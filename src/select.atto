@@ -2,11 +2,11 @@
 // Target: eventually compile+run; not yet compiler-verified.
 // TARGET SOURCE. The selected arm is the sole cache owner.
 // See docs/contract.md for proposed adapter contracts.
-import "src/common" as demo;
-import "std/fs" as fs;
-import "std/io" as stdio;
-import "std/db/sqlite" as sqlite;
-import "std/collections" as collections;
+import namespace demo from +src/common;
+import namespace fs from std.fs;
+import namespace stdio from std.io;
+import namespace sqlite from std.db.sqlite;
+import namespace collections from std.collections;
 
 pub suspends fnc main(): int {
   const Result<int, Error> result = trap! await run();

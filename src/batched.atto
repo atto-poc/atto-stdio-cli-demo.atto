@@ -1,12 +1,12 @@
 // Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
 // Target: eventually compile+run; not yet compiler-verified.
 // V8 TARGET SOURCE: bounded data-oriented microbatch; candidate host interfaces.
-import "std/io" as stdio;
-import "std/db/sqlite" as sqlite;
-import "std/collections" as collections;
-import "std/stream" as stream;
-import "src/common" as demo;
-import "src/services" as services;
+import namespace stdio from std.io;
+import namespace sqlite from std.db.sqlite;
+import namespace collections from std.collections;
+import namespace stream from std.stream;
+import namespace demo from +src/common;
+import namespace services from +src/services;
 
 define struct EventColumns as
   Array<UUID> ids;

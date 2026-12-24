@@ -2,11 +2,11 @@
 // Target: eventually compile+run; not yet compiler-verified.
 // V7 TARGET SOURCE: explicit typed actor pipe, one serial worker per stage.
 // Candidate await emit, constructor and scoped PipeHandle interfaces.
-import "std/io" as stdio;
-import "std/actors" as actors;
-import "src/common" as demo;
-import "src/services" as services;
-import "src/pipeline_support" as support;
+import namespace stdio from std.io;
+import namespace actors from std.actors;
+import namespace demo from +src/common;
+import namespace services from +src/services;
+import namespace support from +src/pipeline_support;
 
 define serial actor JsonDecoder receives string emits demo.Event as
   receive(ActorMail<string> mail) -> void {

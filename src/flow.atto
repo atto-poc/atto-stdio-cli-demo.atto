@@ -1,11 +1,11 @@
 // Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
 // Target: eventually compile+run; not yet compiler-verified.
 // V6 TARGET SOURCE: explicit credit-driven Flow subscription.
-import "std/io" as stdio;
-import "std/flow" as flow;
-import "src/common" as demo;
-import "src/services" as services;
-import "src/pipeline_support" as support;
+import namespace stdio from std.io;
+import namespace flow from std.flow;
+import namespace demo from +src/common;
+import namespace services from +src/services;
+import namespace support from +src/pipeline_support;
 
 pub suspends fnc main(): int {
   const Result<int, Error> result = trap! await run();

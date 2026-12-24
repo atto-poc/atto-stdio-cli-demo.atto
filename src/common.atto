@@ -1,12 +1,12 @@
 // Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
 // Target: eventually compile+run; not yet compiler-verified.
 // TARGET SOURCE: shared schema and candidate host adapters; not guest certified.
-import "std/json" as json;
-import "std/db/sqlite" as sqlite;
-import "std/cli" as cli;
-import "std/fs" as fs;
-import "std/io" as stdio;
-import "std/collections" as collections;
+import namespace json from std.json;
+import namespace sqlite from std.db.sqlite;
+import namespace cli from std.cli;
+import namespace fs from std.fs;
+import namespace stdio from std.io;
+import namespace collections from std.collections;
 
 define pub struct Event as
   UUID uuid;

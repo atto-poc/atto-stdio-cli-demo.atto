@@ -1,11 +1,11 @@
 // Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
 // Target: eventually compile+run; not yet compiler-verified.
 // V5 TARGET SOURCE: lazy pull pipeline. |> composes values, not a pump.
-import "std/io" as stdio;
-import "std/stream" as stream;
-import "src/common" as demo;
-import "src/services" as services;
-import "src/pipeline_support" as support;
+import namespace stdio from std.io;
+import namespace stream from std.stream;
+import namespace demo from +src/common;
+import namespace services from +src/services;
+import namespace support from +src/pipeline_support;
 
 pub suspends fnc main(): int {
   const Result<int, Error> x = trap! await get();
