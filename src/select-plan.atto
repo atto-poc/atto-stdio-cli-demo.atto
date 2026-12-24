@@ -1,3 +1,5 @@
+// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
+// Target: eventually compile+run; not yet compiler-verified.
 // V9 TARGET SOURCE: reusable immutable selection descriptors, single cache owner.
 // SelectCase.read on receive-only line streams and typed result.value are
 // candidate adapter contracts; see docs/contract.md.
@@ -7,7 +9,7 @@ import namespace stdio from std.io;
 import namespace sqlite from std.db.sqlite;
 import namespace collections from std.collections;
 
-pub susp fnc main() -> int {
+pub suspends fnc main(): int {
   const Result<int, Error> result = trap! await run();
   return match result over
     on Ok(code) -> code,
@@ -19,14 +21,14 @@ pub susp fnc main() -> int {
 }
 
 
-pub susp fnc run() -> int {
+pub suspends fnc run(): int {
   const cfg = demo.config();
   using await sqlite.open(cfg.db_path, read_only = true) as db {
    using await fs.tail(cfg.log_path, last = cfg.window, follow = true) as log {
     val recent = collections.RingBuffer<demo.LogEntry>(capacity = cfg.window);
-    for line in await log.initial_lines() {
+    for line in await log.initial_lines() do
       recent.push(demo.parse_log(line));
-    }
+    done
     using stdio.in.lines() as input {
      // The plan retains two inert read descriptors, not pending reads.
      // Both streams remain owned by their enclosing using scopes.
@@ -38,18 +40,18 @@ pub susp fnc run() -> int {
        // Fresh invocation each round; await explicitly, never poll.
        const selected = await select fair from plan;
        const Result<Option<string>, Error> result = selected.value;
-       do match selected.index over
+       match selected.index over
          on 0 -> {
            // A tail EOF before stdin EOF is an application failure.
            const line = result.or_throw().require_some();
            recent.push(demo.parse_log(line));
          }
          on 1 -> {
-           do match result.or_throw() over
+           match result.or_throw() over
              on None -> { return 0; }
              on Some(line) -> {
                const event = demo.parse_event(line);
-               if event.level eq cfg.level then
+               if event.level eq cfg.level do
                  const snapshot = demo.matches(recent, event.uuid);
                  const user = await demo.find_user(db, event.uuid);
                  demo.emit(demo.EnrichedEvent(
