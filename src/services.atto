@@ -41,7 +41,7 @@ define serial actor LogTailActor receives Append | FindAll | FindGrouped as
 
   receive(ActorMail<Append | FindAll | FindGrouped> mail) -> void using state.read, state.write {
     // Each arm must narrow the authentic mail's nominal request type.
-    match mail.value over
+    do match<void> mail.value over
       is Append as request -> {
         append(take! request.entry);
         mail.respond_with(true).or_throw();
@@ -82,7 +82,7 @@ define serial actor SQLiteActor receives FindUser | FindUsers as
   }
 
   receive(ActorMail<FindUser | FindUsers> mail) -> void using state.read {
-    match mail.value over
+    do match<void> mail.value over
       is FindUser as request -> {
         const result = await find_user(request.id);
         mail.respond_with(result).or_throw();

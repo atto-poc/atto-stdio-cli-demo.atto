@@ -38,7 +38,7 @@ pub suspends fnc run(): int {
            recent.push(demo.parse_log(line));
          }
          when input >> val result -> {
-           match result.or_throw() over
+           do match<void> result.or_throw() over
              on None -> 0,
              on Some(line) -> {
                const event = demo.parse_event(line);

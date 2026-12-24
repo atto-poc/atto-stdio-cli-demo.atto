@@ -36,7 +36,7 @@ pub suspends fnc run(): int {
           input, max_items = 32, max_bytes = 2097152
         );
 
-        match next over
+        do match<void> next over
           on None -> { return 0; }
           on Some(lines) -> {
             // Dense bounded columns; no per-record task.
