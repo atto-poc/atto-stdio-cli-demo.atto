@@ -18,14 +18,14 @@ pub suspends fnc main(): int {
 
 pub suspends fnc run(): int {
   const cfg = demo.config();
-  using await services.open(cfg) as scope {
-    using stdio.in.lines() as input {
+  using await services.open(cfg) as @scope {
+    using stdio.in.lines() as @input {
       loop {
         // Races input readiness against supervised follower failure.
         const next = await scope.read_or_fail(input);
         match next over
           on None -> { return 0; }
-          on Some(line) -> {
+          on Some.(-> line) -> {
             const event = demo.parse_event(line);
             if event.level eq cfg.level do
               const snapshot = await scope.logs.find_all(event.uuid);
