@@ -40,14 +40,14 @@ pub suspends fnc run(): int {
        // Fresh invocation each round; await explicitly, never poll.
        const selected = await select fair from plan;
        const Result<Option<string>, Error> result = selected.value;
-       match selected.index over
+       do match<void> selected.index over
          on 0 -> {
            // A tail EOF before stdin EOF is an application failure.
            const line = result.or_throw().require_some();
            recent.push(demo.parse_log(line));
          }
          on 1 -> {
-           match result.or_throw() over
+           do match<void> result.or_throw() over
              on None -> { return 0; }
              on Some(line) -> {
                const event = demo.parse_event(line);

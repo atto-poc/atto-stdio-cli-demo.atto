@@ -40,9 +40,9 @@ define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
 
   init(actors.LogQueryRef logs, actors.UserQueryRef db, bool matched_only) using state.write {
     self.handle_state(critical-write |s| -> {
-      s.logs = take! logs;
-      s.db = take! db;
-      s.matched_only = matched_only;
+      set s.logs <- take! logs;
+      set s.db <- take! db;
+      set s.matched_only <- matched_only;
     });
   }
 
