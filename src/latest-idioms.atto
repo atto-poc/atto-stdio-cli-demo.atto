@@ -125,8 +125,8 @@ define class SyncJob implements Schedulable, Audited as
   int level: 0;
 
   constructor(string name, int level) {
-    self.name = name;
-    self.level = level;
+    set self.name <- name;
+    set self.level <- level;
   }
 
   pub priority(): int {
