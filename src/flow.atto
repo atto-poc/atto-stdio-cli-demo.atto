@@ -34,7 +34,7 @@ pub suspends fnc run(): int {
             on None -> { return 0; }
             on Some(line) -> {
               const event = demo.parse_event(line);
-              if event.level eq cfg.level then
+              if event.level eq cfg.level do
                 const row = await support.join_event(
                   event, scope.log_ref(), scope.db_ref()
                 );

@@ -25,7 +25,7 @@ define serial actor EventFilter receives demo.Event emits demo.Event as
 
   receive(ActorMail<demo.Event> mail) -> void using state.read {
     const accepted = self.handle_state(critical-read |s| -> mail.value.level eq s.level);
-    if accepted then
+    if accepted do
       await emit(take! mail.value);
     fi
   }
@@ -53,7 +53,7 @@ define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
       logs = s.logs.clone_ref(), db = s.db.clone_ref(), matched_only = s.matched_only
     ));
     const row = await support.join_event(take! mail.value, refs.logs, refs.db);
-    if !refs.matched_only or row.user.is_some() or !row.recent_logs.is_empty() then
+    if !refs.matched_only or row.user.is_some() or !row.recent_logs.is_empty() do
       await emit(take! row);
     fi
   }

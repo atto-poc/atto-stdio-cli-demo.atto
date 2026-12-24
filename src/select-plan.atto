@@ -26,9 +26,9 @@ pub suspends fnc run(): int {
   using await sqlite.open(cfg.db_path, read_only = true) as db {
    using await fs.tail(cfg.log_path, last = cfg.window, follow = true) as log {
     val recent = collections.RingBuffer<demo.LogEntry>(capacity = cfg.window);
-    for line in await log.initial_lines() {
+    for line in await log.initial_lines() do
       recent.push(demo.parse_log(line));
-    }
+    done
     using stdio.in.lines() as input {
      // The plan retains two inert read descriptors, not pending reads.
      // Both streams remain owned by their enclosing using scopes.
@@ -51,7 +51,7 @@ pub suspends fnc run(): int {
              on None -> { return 0; }
              on Some(line) -> {
                const event = demo.parse_event(line);
-               if event.level eq cfg.level then
+               if event.level eq cfg.level do
                  const snapshot = demo.matches(recent, event.uuid);
                  const user = await demo.find_user(db, event.uuid);
                  demo.emit(demo.EnrichedEvent(

@@ -44,7 +44,7 @@ pub fnc config(): Config {
   // Candidate typed CLI adapter; rejects unknown/missing flags.
   const args = cli.parse();
   const n = args.get_int("window", default = 100);
-  if n < 1 or n > 10000 then
+  if n < 1 or n > 10000 do
     throw! new Error("window must be in 1..10000");
   fi
   return Config(
@@ -77,13 +77,13 @@ pub fnc matches_grouped(
   collections.RingBuffer<LogEntry> recent,
   List<UUID> ids
 ) -> Map<UUID, List<LogEntry>> {
-  if ids.length > 32 then
+  if ids.length > 32 do
     throw! new Error("too many grouped lookup keys");
   fi
   val groups = Map<UUID, List<LogEntry>>();
-  for id in ids {
+  for id in ids do
     groups.set(id, matches(recent, id));
-  }
+  done
   return groups;
 }
 
@@ -95,7 +95,7 @@ pub suspends fnc find_user(sqlite.Connection db, UUID id) -> Option<UserInfo> {
 }
 
 pub fnc emit(EnrichedEvent row, Config cfg): void {
-  if cfg.matched_only and row.user.is_none() and row.recent_logs.is_empty() then
+  if cfg.matched_only and row.user.is_none() and row.recent_logs.is_empty() do
     return;
   fi
   stdio.out.write_line(json.encode(row));

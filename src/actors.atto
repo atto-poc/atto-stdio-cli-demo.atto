@@ -27,7 +27,7 @@ pub suspends fnc run(): int {
           on None -> { return 0; }
           on Some(line) -> {
             const event = demo.parse_event(line);
-            if event.level eq cfg.level then
+            if event.level eq cfg.level do
               const snapshot = await scope.logs.find_all(event.uuid);
               const user = await scope.db.find_user(event.uuid);
               demo.emit(demo.EnrichedEvent(

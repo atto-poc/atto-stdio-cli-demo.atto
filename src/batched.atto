@@ -44,7 +44,7 @@ pub suspends fnc run(): int {
               lines, schema = demo.Event, level = cfg.level
             );
 
-            if !columns.ids.is_empty() then
+            if !columns.ids.is_empty() do
               // Query DISTINCT keys in one prepared IN statement.
               // Candidate adapter builds only placeholder syntax,
               // binds UUID values, validates and caps returned rows.
@@ -55,7 +55,7 @@ pub suspends fnc run(): int {
               // owned grouped results charged against graph byte quota.
               const logs = await scope.logs.find_grouped(unique);
 
-              for i in 0..columns.ids.length {
+              for i in 0..columns.ids.length do
                 const id = columns.ids[i];
                 const event = demo.Event(
                   uuid = id, level = columns.levels[i],
@@ -65,7 +65,7 @@ pub suspends fnc run(): int {
                   event = event, user = users.get(id),
                   recent_logs = logs.get_or_empty(id)
                 ), cfg);
-              }
+              done
             fi
           }
         end;
