@@ -1,0 +1,89 @@
+// TIP TARGET SOURCE — atto-spec main (2026-12-26). NOT compiler-verified.
+// Host capabilities for the enrichment CLI, and the input validation that
+// runs before any of them is used.
+//
+// Constructs exercised here (feature-coverage gate, atto-poc-conformance):
+// define capability, `using` capability formals, regex! patterns with
+// bare Pattern-typed match arms, lt! lifetime relations, expand!, typeof!,
+// and an isolated execution-class actor.
+
+import fs from std.fs;
+import stdio from std.io;
+import actors from std.actors;
+
+// --- what the CLI may touch ----------------------------------------------------------------
+
+define pub capability LogTailRead for filesystem.read as
+  resource Path
+  scope path
+  delegable false
+  revocable true
+end
+
+define pub capability UserDbRead for filesystem.read as
+  resource Path
+  scope path
+  delegable false
+  revocable true
+end
+
+// --- validation -----------------------------------------------------------------------------
+
+// Constant regex sources compile at build time and match the FULL string.
+define pub const LEVEL_RE: Regex = Regex.compile("debug|info|warn|error");
+define pub const UUID_RE: Regex = Regex.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+define pub const LEVEL: Pattern = regex! LEVEL_RE;
+define pub const UUID: Pattern = regex! UUID_RE;
+
+pub fnc level_flag(string raw) -> Result<string, string> {
+  ^ match<Result<string, string>> raw over
+    LEVEL -> Ok(raw),
+    on _ -> Err("--level must be one of debug, info, warn, error")
+  end;
+}
+
+pub fnc canonical_uuid(string raw) -> Option<string> {
+  val lowered = raw.to_lowercase();
+  ^ match<Option<string>> lowered over
+    UUID -> Some(lowered),
+    on _ -> None
+  end;
+}
+
+// --- reading with a capability -----------------------------------------------------------------
+
+// The caller must hold LogTailRead; the function cannot reach any other path.
+pub susp fnc first_line(using LogTailRead tail, string path) -> Option<string> {
+  val lines = await fs.read_lines(path);
+  ^ lines.first();
+}
+
+// The returned view borrows from `line`; `lt!` states that it cannot
+// outlive it (spec/27-inferred-lifetimes.md).
+pub fnc level_of(string line) -> string {
+  lt!(line, result);
+  ^ line.split_once(" ").map(|(level, _)| -> level).unwrap_or("");
+}
+
+// Operator trace of the parsed level, through the build-time `dbg` macro.
+pub fnc traced_level(string raw) -> Result<string, string> {
+  ^ expand! dbg(level_flag(raw));
+}
+
+pub fnc level_type_name() -> string :: typeof!(level_flag("info")).name end
+
+// --- an isolated validator ---------------------------------------------------------------------
+// Parsing untrusted JSONL lines runs in an isolated execution class with its
+// own heap, so a malformed line cannot corrupt the CLI's state
+// (language/actor-execution-classes-v1.md).
+
+define pub class ValidateLine implements actors.UnaryRequest<Result<string, string>> as
+  const string line;
+end
+
+define pub isolated actor LineValidator receives ValidateLine as
+  receive(ActorMail<ValidateLine> mail) -> void {
+    val level = level_of(mail.value.line);
+    mail.respond_with(level_flag(level)).or_throw();
+  }
+end
