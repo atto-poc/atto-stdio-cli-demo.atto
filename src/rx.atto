@@ -19,7 +19,7 @@ pub suspends fnc main(): int {
 
 pub suspends fnc run(): int {
   const cfg = demo.config();
-  using await services.open(cfg) as scope {
+  using await services.open(cfg) as @scope {
     // One exclusive stdin subscription. Cold and credit-driven.
     val source = rx.Observable.from_stream(stdio.in.lines(),
       strategy = #reliable, capacity = 1, max_bytes = 65536);
@@ -31,7 +31,7 @@ pub suspends fnc run(): int {
         const snapshot = await scope.logs.find_all(event.uuid);
         const user = await scope.db.find_user(event.uuid);
         return demo.EnrichedEvent(
-          event = event, user = user, recent_logs = snapshot
+          :event, :user, recent_logs = snapshot
         );
       }, max_in_flight = 1)
       .filter(|row| -> !cfg.matched_only or
