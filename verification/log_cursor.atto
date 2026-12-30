@@ -18,8 +18,8 @@ pub fnc main() -> int {
   val file = new LogCursor(300, 19);
   val stream = new LogCursor(200, 7);
   val replay = new LogCursor(300, 22);
-  val earlier = file.timestamp <= stream.timestamp;
-  val tied = file.timestamp <= replay.timestamp;
+  val bool earlier = file.timestamp <= stream.timestamp;
+  val bool tied = file.timestamp <= replay.timestamp;
   val first_id = next_record(earlier, file, stream).sequence;
   val second_id = next_record(tied, file, replay).sequence;
   if first_id != stream.sequence do return 1; fi
