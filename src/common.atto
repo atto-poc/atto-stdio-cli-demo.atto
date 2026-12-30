@@ -47,7 +47,7 @@ pub fnc config(): Config {
   if n < 1 or n > 10000 do
     throw! new Error("window must be in 1..10000");
   fi
-  return Config(
+  return Config::make(
     db_path = args.get_string("db"),
     log_path = args.get_string("tail"),
     window = n,
