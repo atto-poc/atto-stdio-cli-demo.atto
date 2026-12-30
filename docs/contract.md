@@ -13,7 +13,7 @@ All nine source styles target the same externally observable semantics, not the 
 
 ## Candidate adapters to implement
 
-std.io lines/write_line; std.fs tail/initial_lines + cursor rotation; std.db.sqlite Connection and SerialService; std.cli typed options; strict JSON/UUID; bounded RingBuffer; typed ActorSystem EnrichmentScope (including open/seed/read_or_fail/run_or_fail/cancel/retire); std.rx Observable.from_stream, concat_map_async, demand-aware sink. This is a requirements list, not declarations that these exist in the standard library. Resolve imports, modifiers, struct construction and adapter signatures against actual compiler implementation before promoting fixtures.
+Process argv and checked stdio, generic `std.fs` read-only tail cursor, generic `std.db.sqlite` readonly connection/statement/bound text/step/column/close, shared strict text-object JSON, source-owned UUID and bounded log window, nominal actor request/reply and structured task scopes, `Observable.from_ch`, lazy `Stream`, explicit Flow credit and continuous actor pipe. The application composes its own log/SQLite actors and enrichment protocol in `src/services.atto`; no backend-specific enrichment broker is required. Hosted data/selection adapters have local execution evidence for the first two variants; the remaining variant runtime/stdlib requirements must still be independently qualified.
 
 V5–V8 specialize admission, snapshot boundaries and failure-prefix semantics as described in [variants-v5-v8.md](variants-v5-v8.md). For the same static SQLite and log snapshot and valid finite input, all nine target the same ordered output. Under live updates, batch snapshots differ; there is no cross-source transaction or scheduling-equivalence guarantee.
 
@@ -27,7 +27,7 @@ The entry points submit ordinary stderr records without an explicit `await`, fol
 
 ## Sealed service actors and mailbox requests
 
-`LogTailActor` and `SQLiteActor` each declare exactly one inline `state { ... }`
+`LogCache` and `SQLiteService` each declare exactly one inline `state { ... }`
 schema and one runtime-only `receive(ActorMail<T>)` entry. Constructors
 initialize state before activation; helpers are private, never callable through
 an actor reference. The runtime enters receive via admitted DATA mail only;
@@ -35,9 +35,7 @@ neither a direct external invocation of receive nor a public helper is allowed.
 The inline schema is equivalent to the spec's out-of-line `define state on actor
 Name as { ... }` form; only one schema is allowed.
 
-`LogQueryRef` / `UserQueryRef` remain candidate typed request/reply adapters:
-append, find_all, find_grouped, find_user and find_users submit closed nominal
-messages, check admission and await exactly one correlated settlement. An append
+Source helpers `append`, `logs_for`, `grouped_logs`, `user_for` and `users_for` submit closed nominal messages through the declared actor refs, check admission and await exactly one correlated settlement. An append
 acknowledges completed mutation, not just mailbox admission. Grouped reads
 produce owned snapshots under one guard, at most 32 keys. Database state retains
 the owned service; clone_ref must return an independently owned, generation-

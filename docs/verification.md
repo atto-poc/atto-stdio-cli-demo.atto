@@ -1,19 +1,43 @@
 # Evidence matrix
 
-Host tests: actual SQLite fixture and bounded small-state exhaustive transition oracle. CI is configured to run host tests, not to assert guest parity.
+Host tests use real SQLite fixtures and bounded independent transition models. They do not establish compiled guest parity. The current nine-variant evidence is scoped to exact actual application programs.
 
-| Backend | select | actors | tasks | rx |
-|---|---|---|---|---|
-| Java/GraalVM | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| LLVM | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| .NET AOT | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| Forge | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| Wasm (hosted adapter) | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| Rust | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| Cranelift | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| JS (Node adapter) | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| Atto self-host | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| HDL / embedded | target-specific unsupported expected; NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| Backend | select | select-plan | actors | tasks | rx | functional | flow | actor pipeline | batched |
+|---|---|---|---|---|---|---|---|---|---|
+| Java/GraalVM (read-only) | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| LLVM native | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | PARTIAL | PARTIAL | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| .NET NativeAOT | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | PARTIAL (development build) |
+| Cranelift native | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | PARTIAL | PARTIAL | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| Other hosted targets | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+
+### Actual native selected applications (2026-12-30)
+
+Source application bytes are pinned to `cdd85d608c3d628cc64f3d02457240f9ba078baa` (tree `5c7b546e328ef148b101e7a8fec3b22c29e7ec23`); later actor/pipeline changes preserve those two entrypoints and their imported data/hosted source bytes. Real compiled select and reusable select-plan independently passed the 5-case golden and 12-case hosted probes at one and four configured carriers on Cranelift, LLVM and .NET. The hosted checks include exact file grants, symlink rejection, readonly SQLite bytes/storage-class, malformed/oversize input, pipe pressure, live complete/partial records, and idle SIGTERM physical cleanup. Separate quota replays at one/four carriers verified 16 × 60 KiB valid logs, over-1 MiB rejection without partial output, and 10,000 initial rows.
+
+| Backend | Local golden/hosted revision | Local quota revision |
+|---|---|---|
+| Cranelift | `f52e757967e292f15fe1cd1764ad73b001f00252` | `0d099b49ae7091931999d107f2506026c9856b9b` with native runtime `e4bfad26acbfea8d4d1c91cf390eda398750f766` |
+| LLVM | `dc80fb807afe2ff24344e5e215da0e3a93dafd47` | `6295eb7d85ea2531be5cce78d225786af7c20eb1` |
+| .NET NativeAOT | `61c2148f55df363a3bf98857c3d278eab82c490e` | same |
+
+The LLVM guest IR ASan plus runtime ASan/UBSan hosted replays also passed at four carriers. Independent Linux replays and exact-current-head regressions are ongoing. .NET Linux [52715937159](https://github.com/daedalus-fab/atto-ci/actions/runs/52715937159) encountered an async-only host policy test substring false positive before actual CLI execution. The corrected host suite passed all 141 checks at exact compiler `92edb695d877675f01a8a773352b01337d0ce3fa` (tree `5cf445481cf2ee846920263fa758f1f9483b8d80`). That exact compiler compiled and executed select, select-plan, actors and tasks from consolidated demo `e6582547ccf1f278095b7b900cb1ff2c80eaa871`: 20/20 cases for each variant on one and four carriers (160 checks), and passed the earlier Spin application regression. A later development compiler also passed all 20 batched probes on each carrier count; exact revision and Linux execution remain pending. Actual actor/task programs have been emitted and golden-tested by the native Cranelift and LLVM lanes; exact complete hosted and quota qualification is in progress. Generic typed actor reply and structured task source fixtures independently ran at one and four carriers on each active native backend.
+
+### Comparative CLI performance (local observation)
+
+Three rotating, sequential trials per variant/backend/carrier configuration (36/36 correct). Every trial admitted 4,000 real JSONL inputs, verified all 3,000 exact golden outputs, used a real read-only SQLite and log, and included startup and drain. Native launchers use explicit `--carriers N`; .NET uses its carrier-count environment variable. Same macOS ARM64 host with concurrent compiler/test activity, so report local medians, not a controlled performance certification.
+
+| Variant | Carriers | Cranelift inputs/s | LLVM inputs/s | .NET inputs/s |
+|---|---:|---:|---:|---:|
+| select | 1 | 10031 | 9795 | 11433 |
+| select | 4 | 9997 | 10467 | 10056 |
+| select-plan | 1 | 10186 | 10298 | 11750 |
+| select-plan | 4 | 9790 | 10096 | 9905 |
+
+Local native child peak RSS was at most 5.1 MiB (small preceding Git identity subprocess set the measurement floor); .NET observed 17.5–17.6 MiB. Performance source/compiled binary receipts are tracked by the shared parity harness. The other seven variants must be executed and benchmarked before a complete CLI-demo ranking.
+
+## Historical host reference models
+
+The sections below record independent host-only/model evidence from the design iterations. Their source-free outcomes never qualify an Atto application and do not replace the current matrix above.
 
 Require exact fixture SHA, compiler SHA, real compiled guest invocation, stdout/exit/stderr comparison, timeout, denied permissions, EOF cancellation, slow output, log rotation and malformed input. Verify actor/borrow/effect negatives and Rx demand/terminal races. A zero-step job, host-only test, or parser acceptance does not qualify.
 
@@ -101,7 +125,7 @@ The grouped snapshot model's finite history coverage is complemented by `formal/
 
 ## V9 select-plan and trap migration
 
-The ninth variant, `src/select-plan.atto`, is **NOT_EXECUTED** for every compiler lane above. Source guards check once-only plan construction, explicit FAIR await, stable ordinal dispatch, no polling, and uniform ordinary-Throw entry boundaries across all nine variants. The existing functional trap and select lifecycle host models remain reference-only; they do not execute these sources or prove the line-stream select adapter, cleanup lowering, fairness, or physical waiter retirement. The guest probe accepts `--variant select-plan` with the same strict prefix contract as ordinary select.
+The ninth variant, `src/select-plan.atto`, originally had only source and model evidence. See the current actual-execution matrix above. Source guards check once-only plan construction, explicit FAIR await, stable ordinal dispatch, no polling, and uniform ordinary-Throw entry boundaries across all nine variants. The existing functional trap and select lifecycle host models remain reference-only; they do not execute these sources or prove the line-stream select adapter, cleanup lowering, fairness, or physical waiter retirement. The guest probe accepts `--variant select-plan` with the same strict prefix contract as ordinary select.
 
 ### V9 reusable-plan bounded model
 
