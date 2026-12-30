@@ -15,7 +15,7 @@ susp fnc run(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> 
     .concat_map_async(susp |event| -> {
       return await support.join_event(take! event, logs, db);
     }, max_in_flight: 1)
-    .filter(|row| -> support.keep(borrow! row, matched_only))
+    .filter(|row| -> support.keep(row, matched_only))
     .map(|row| -> support.encode_line(take! row) + "\n");
   await output.write_to(stdio.out, demand: 1, flush_on_complete: true);
   return 0;

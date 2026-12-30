@@ -51,7 +51,7 @@ define pub module services as
         }
         is FindLogs as request -> {
           val String id = request.id;
-          val snapshot = self.handle_state(critical-read |s| -> s.recent.matches(id));
+          val snapshot = self.handle_state(critical-read |s| -> s.recent.entries_for(id));
           mail.respond_with(take! snapshot).unwrap();
         }
         is FindGrouped as request -> {
@@ -99,7 +99,7 @@ define pub module services as
             mail.respond_with(Err("SQLite actor connection retired")).unwrap();
           else
             val connection = (take! held).unwrap();
-            val result = hosted.find_user(borrow! mut connection, request.id);
+            val result = hosted.find_user(borrow! connection, request.id);
             put(take! connection);
             mail.respond_with(take! result).unwrap();
           fi
@@ -110,7 +110,7 @@ define pub module services as
             mail.respond_with(Err("SQLite actor connection retired")).unwrap();
           else
             val connection = (take! held).unwrap();
-            val result = batch_data.find_users(borrow! mut connection, borrow! request.ids);
+            val result = batch_data.find_users(borrow! connection, borrow! request.ids);
             put(take! connection);
             mail.respond_with(take! result).unwrap();
           fi

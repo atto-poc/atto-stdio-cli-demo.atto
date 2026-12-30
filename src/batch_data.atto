@@ -38,7 +38,7 @@ define pub module batch_data as
     pub unique_ids() -> Array<String> {
       val mut Array<String> ids = new Array<String>();
       for (const id of self.ids) {
-        if !contains(borrow! ids, id) do ids.add(id); fi
+        if !contains(ids, id) do ids.add(id); fi
       }
       return take! ids;
     }
@@ -51,7 +51,7 @@ define pub module batch_data as
   pub fnc group_logs(borrow! demo.LogWindow recent, borrow! Array<String> ids) -> Array<LogGroup> {
     val mut Array<LogGroup> groups = new Array<LogGroup>();
     for (const id of ids) {
-      val snapshot = recent.matches(id);
+      val snapshot = recent.entries_for(id);
       groups.add(new LogGroup(id, take! snapshot));
     }
     return take! groups;
@@ -94,7 +94,7 @@ define pub module batch_data as
       val id = demo.canonical_uuid(uuid.unwrap());
       if id.is_err() do return Err("invalid SQLite batch UUID"); fi
       val String key = id.unwrap();
-      if !contains(borrow! ids, key) do return Err("unrequested SQLite row"); fi
+      if !contains(ids, key) do return Err("unrequested SQLite row"); fi
       for (const row of rows) {
         if row.uuid eq key do return Err("duplicate SQLite row"); fi
       }
@@ -116,7 +116,7 @@ define pub module batch_data as
     val prepared = db.prepare(sql);
     if prepared.is_err() do return Err("SQLite batch statement preparation failed"); fi
     val statement = (take! prepared).unwrap();
-    val result = read_users(borrow! mut statement, borrow! ids);
+    val result = read_users(borrow! statement, ids);
     val closed = statement.close();
     if closed.is_err() do return Err("SQLite batch statement retirement failed"); fi
     return take! result;

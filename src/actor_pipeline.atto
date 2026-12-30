@@ -46,7 +46,7 @@ define serial actor UUIDEnricher receives demo.Event emits support.EnrichedEvent
     // short state guard is gone before either request can suspend.
     val refs = self.handle_state(critical-read |s| -> new support.QueryRefs(s.logs, s.db, s.matched_only));
     val row = await support.join_event(take! mail.value, refs.logs, refs.db);
-    if support.keep(borrow! row, refs.matched_only) do await emit(take! row); fi
+    if support.keep(row, refs.matched_only) do await emit(take! row); fi
   }
 end
 

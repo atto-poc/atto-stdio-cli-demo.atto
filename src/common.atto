@@ -51,7 +51,7 @@ define pub module demo as
       fi
       normalized.add(scalar);
     }
-    return Ok(String.from_codepoints(borrow! normalized).unwrap());
+    return Ok(String.from_codepoints(normalized).unwrap());
   }
 
   fnc byte_size(String text) -> int {
@@ -176,7 +176,7 @@ define pub module demo as
       return Ok(true);
     }
 
-    pub matches(String id) -> Array<LogEntry> {
+    pub entries_for(String id) -> Array<LogEntry> {
       val mut Array<LogEntry> result = new Array<LogEntry>();
       for (let int offset = 0; offset < self.rows.size; set offset <- offset + 1) {
         let int index = self.next_index + offset;
@@ -234,7 +234,7 @@ define pub module demo as
         fi
       }
       if !self.reserve(encoded_bytes) do return; fi
-      json_text.append_quoted(borrow! mut self.output, text);
+      json_text.append_quoted(borrow! self.output, text);
     }
 
     pub finish() -> Result<String, String> {

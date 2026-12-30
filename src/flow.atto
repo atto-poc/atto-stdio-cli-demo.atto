@@ -20,7 +20,7 @@ susp fnc run(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> 
     val event = support.decode_event(next.unwrap());
     if event.level != level do continue; fi
     val row = await support.join_event(take! event, logs, db);
-    if support.keep(borrow! row, matched_only) do
+    if support.keep(row, matched_only) do
       stdio.out.write_line(support.encode_line(take! row));
     fi
   }
