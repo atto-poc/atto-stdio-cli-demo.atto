@@ -16,7 +16,7 @@ fnc run_command(string name): int {
 }
 
 fnc traced_command(string name): int {
-  using telemetry.span("cli.command") as span {
+  using telemetry.span("cli.command") as mut @span {
     span.set_attribute("cli.name", name);
     if span.is_recording() do
       span.set_attribute("cli.verbose", true);
