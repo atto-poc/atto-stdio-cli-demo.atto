@@ -17,8 +17,8 @@ end
 pub suspends fnc main(): int {
   const Result<int, Error> result = trap! await run();
   return match result over
-    on Ok(code) -> code,
-    on Err(err) -> {
+    on Ok.(-> code) -> code,
+    on Err.(-> err) -> {
       stdio.err.write_line(err.message);
       return 1;
     }
@@ -27,8 +27,8 @@ pub suspends fnc main(): int {
 
 pub suspends fnc run(): int {
   const cfg = demo.config();
-  using await services.open(cfg) as scope {
-    using stdio.in.lines() as input {
+  using await services.open(cfg) as @scope {
+    using stdio.in.lines() as @input {
       loop {
         // Wait for first line only, then collect already-ready lines.
         // Never block on a full batch; EOF flushes the partial batch.
