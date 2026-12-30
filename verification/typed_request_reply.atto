@@ -1,0 +1,44 @@
+// Generic local actor admission, correlated unary completion and retirement.
+// No CLI enrichment-specific host adapter is involved.
+define class AddRequest implements UnaryRequest<int> as
+  pub val int left;
+  pub val int right;
+end
+
+define unary actor AddService receives AddRequest sends int as
+  receive(ActorMail<AddRequest> mail): int {
+    return mail.value.left + mail.value.right;
+  }
+end
+
+define class MultiplyRequest implements UnaryRequest<int> as
+  pub val int left;
+  pub val int right;
+end
+
+define serial actor MultiplyService receives MultiplyRequest sends int as
+  receive(ActorMail<MultiplyRequest> mail): void {
+    val result = mail.respond_with(mail.value.left * mail.value.right);
+    result.unwrap();
+  }
+end
+
+pub susp fnc main() -> int {
+  val addition = await spawn AddService();
+  val multiplication = await spawn MultiplyService();
+  val pending_sum = addition.request(new AddRequest(20, 22));
+  val pending_product = multiplication.request(new MultiplyRequest(6, 7));
+  val sum = await pending_sum;
+  val product = await pending_product;
+  let int status = 0;
+  if sum.is_err() || product.is_err() do
+    set status <- 1;
+  else
+    if sum.unwrap() != 42 || product.unwrap() != 42 do set status <- 2; fi
+  fi
+  stop! addition;
+  stop! multiplication;
+  await addition.get_done();
+  await multiplication.get_done();
+  return status;
+}

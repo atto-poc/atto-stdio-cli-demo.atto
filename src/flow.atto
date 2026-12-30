@@ -1,50 +1,94 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// V6 TARGET SOURCE: explicit credit-driven Flow subscription.
-import namespace stdio from std.io;
+import module demo from "./common.atto";
+import module hosted from "./hosted.atto";
+import module services from "./services.atto";
+import module support from "./pipeline_support.atto";
 import namespace flow from std.flow;
-import namespace demo from +src/common;
-import namespace services from +src/services;
-import namespace support from +src/pipeline_support;
 
-pub suspends fnc main(): int {
-  const Result<int, Error> result = trap! await run();
-  return match result over
-    on Ok.(-> code) -> code,
-    on Err.(-> err) -> {
-      stdio.err.write_line(err.message);
-      return 1;
-    }
-  end;
+// Demand is explicit. Exactly one credit is requested for each iteration;
+// it is replenished only after processing and checked stdout admission.
+susp fnc run(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db, String level, bool matched_only) -> int {
+  val source = flow.Flow.from_stream(stdio.in.stream(), capacity: 1, max_bytes: 65536);
+  val subscription = source.subscribe();
+  let int outcome = 0;
+  loop {
+    val requested = subscription.request(1);
+    if requested.is_err() do set outcome <- 2; break; fi
+    val received = await subscription.next();
+    if received.is_err() do set outcome <- 2; break; fi
+    val next = (take! received).unwrap();
+    if next.is_none() do break; fi
+    val event = support.decode_event(next.unwrap());
+    if event.level != level do continue; fi
+    val row = await support.join_event(take! event, logs, db);
+    if support.keep(borrow! row, matched_only) do
+      stdio.out.write_line(support.encode_line(take! row));
+    fi
+  }
+  await subscription.close();
+  return outcome;
 }
 
-pub suspends fnc run(): int {
-  const cfg = demo.config();
-  using await services.open(cfg) as @scope {
-    using stdio.in.lines() as @input {
-      val source = flow.Flow.from_stream(input, capacity = 1, max_bytes = 65536);
+// Own the work task in this ordinary suspending lexical scope. The caller
+// retains the service actors; a cancelled child is physically joined before
+// this helper returns. The losing follower result right is returned intact.
+susp fnc run_scoped(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db, String level, bool matched_only, take! Future<int> follower_done) -> support.PipelineOutcome {
+  val work = task<int> {
+    val result = trap! await run(logs, db, level, matched_only);
+    if result.is_err() do return 2; fi
+    return result.unwrap();
+  };
+  val work_done = work.get_ready();
+  val selected = await select<support.PipelineStatus> fair over
+    when await work_done: int code -> new support.PipelineStatus(false, code),
+    when await follower_done: int code -> new support.PipelineStatus(true, code)
+  end;
+  if selected.follower_finished do
+    work.cancel_task();
+    return new support.PipelineOutcome(2, None);
+  fi
+  return new support.PipelineOutcome(selected.code, Some(take! follower_done));
+}
 
-      using source.subscribe() as @sub {
-        loop {
-          // Exactly one credit; next_or_fail propagates ERROR/CANCELLED.
-          sub.request(1);
-          const next = await scope.next_or_fail(sub);
-
-          do match<void> next over
-            on None -> { return 0; }
-            on Some.(-> line) -> {
-              const event = demo.parse_event(line);
-              if event.level eq cfg.level do
-                const row = await support.join_event(
-                  event, scope.log_ref(), scope.db_ref()
-                );
-                demo.emit(row, cfg);
-              fi
-            }
-          end;
-          // Credit is replenished only after processing/write retirement.
-        }
-      }
-    }
-  }
+pub susp fnc main() -> int {
+  val configured = hosted.config();
+  if configured.is_err() do
+    stdio.err.write_line("invalid command-line configuration");
+    return 2;
+  fi
+  val cfg = (take! configured).unwrap();
+  val logs = await spawn services.LogCache(cfg.window);
+  val db = await spawn services.SQLiteService(cfg.db_path);
+  val Channel<Result<bool, String>> seeded = Channel<Result<bool, String>>.bounded(1);
+  val Channel<bool> stop_signal = Channel<bool>.bounded(1);
+  val String log_path = cfg.log_path;
+  val int window = cfg.window;
+  val String level = cfg.level;
+  val bool matched_only = cfg.matched_only;
+  val follower = task<int> {
+    return await services.follow(logs, log_path, window, seeded, stop_signal);
+  };
+  val follower_done = follower.get_ready();
+  val seed_result = readch seeded;
+  if seed_result.is_err() do
+    writech stop_signal, true;
+    val stopped = await follower_done;
+    await services.stop_services(logs, db);
+    stdio.err.write_line("initial log admission failed");
+    return 2;
+  fi
+  val result = await run_scoped(logs, db, level, matched_only, take! follower_done);
+  let int outcome = result.code;
+  val remaining = take! result.remaining_follower;
+  if remaining.is_none() do
+    await services.stop_services(logs, db);
+    stdio.err.write_line("log follower terminated before pipeline completion");
+    return 2;
+  fi
+  val pending_follower = (take! remaining).unwrap();
+  writech stop_signal, true;
+  val follower_status = await pending_follower;
+  if follower_status != 0 do set outcome <- 2; fi
+  await services.stop_services(logs, db);
+  if outcome != 0 do stdio.err.write_line("enrichment pipeline failed"); fi
+  return outcome;
 }

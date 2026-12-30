@@ -1,20 +1,52 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// TARGET SOURCE: shared higher-order stage helpers; candidate adapter types.
-import namespace demo from +src/common;
-import namespace actors from std.actors;
-import namespace json from std.json;
+import module demo from "./common.atto";
+import module services from "./services.atto";
 
-pub fnc keep(demo.EnrichedEvent row, demo.Config cfg): bool {
-  return !cfg.matched_only or row.user.is_some() or !row.recent_logs.is_empty();
-}
+// Source-owned composition for the lazy, reactive, Flow and actor-pipe
+// variants. No runtime operation knows about enrichment or JSON schemas.
+define pub module support as
+  pub define class EnrichedEvent as
+    pub val demo.Event event;
+    pub val Option<demo.UserInfo> user;
+    pub val Array<demo.LogEntry> recent_logs;
+  end
 
-pub suspends fnc join_event(demo.Event event, actors.LogQueryRef logs, actors.UserQueryRef db) -> demo.EnrichedEvent {
-  const snapshot = await logs.find_all(event.uuid);
-  const user = await db.find_user(event.uuid);
-  return demo.EnrichedEvent(event = event, user = user, recent_logs = snapshot);
-}
+  pub define class QueryRefs as
+    pub val ActorRef<services.LogCache> logs;
+    pub val ActorRef<services.SQLiteService> db;
+    pub val bool matched_only;
+  end
 
-pub fnc encode_line(demo.EnrichedEvent row): string {
-  return json.encode(row);
-}
+  pub fnc decode_event(String line) -> demo.Event {
+    val parsed = demo.parse_event(line);
+    if parsed.is_err() do throw! new Error("invalid event record"); fi
+    return (take! parsed).unwrap();
+  }
+
+  pub fnc keep(borrow! EnrichedEvent row, bool matched_only) -> bool {
+    return !matched_only || row.user.is_some() || row.recent_logs.size > 0;
+  }
+
+  pub susp fnc join_event(take! demo.Event event, ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db) -> EnrichedEvent {
+    val recent = await services.logs_for(logs, event.uuid);
+    if recent.is_err() do throw! new Error("log lookup failed"); fi
+    val user = await services.user_for(db, event.uuid);
+    if user.is_err() do throw! new Error("SQLite lookup failed"); fi
+    return new EnrichedEvent(take! event, (take! user).unwrap(), (take! recent).unwrap());
+  }
+
+  pub fnc encode_line(take! EnrichedEvent row) -> String {
+    val encoded = demo.encode(borrow! row.event, take! row.user, borrow! row.recent_logs);
+    if encoded.is_err() do throw! new Error("output quota exceeded"); fi
+    return encoded.unwrap();
+  }
+
+  pub define class PipelineStatus as
+    pub val bool follower_finished;
+    pub val int code;
+  end
+
+  pub define class PipelineOutcome as
+    pub val int code;
+    pub val Option<Future<int>> remaining_follower;
+  end
+end

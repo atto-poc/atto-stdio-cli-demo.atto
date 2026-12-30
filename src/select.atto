@@ -1,62 +1,63 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// TARGET SOURCE. The selected arm is the sole cache owner.
-// See docs/contract.md for proposed adapter contracts.
-import namespace demo from +src/common;
+import module demo from "./common.atto";
+import module hosted from "./hosted.atto";
 import namespace fs from std.fs;
-import namespace stdio from std.io;
 import namespace sqlite from std.db.sqlite;
-import namespace collections from std.collections;
 
-pub suspends fnc main(): int {
-  const Result<int, Error> result = trap! await run();
-  return match result over
-    on Ok.(code) -> code,
-    on Err.(err) -> {
-      stdio.err.write_line(err.message);
-      return 1;
+// One owner. Each fair select invocation commits exactly one checked line
+// result. Only the winning arm may update the window or enrich an event.
+pub susp fnc main() -> int {
+  val configured = hosted.config();
+  if configured.is_err() do
+    stdio.err.write_line("invalid command-line configuration");
+    return 2;
+  fi
+  val cfg = (take! configured).unwrap();
+  val opened = sqlite.open_readonly(cfg.db_path);
+  if opened.is_err() do
+    stdio.err.write_line("SQLite open failed");
+    return 2;
+  fi
+  val db = (take! opened).unwrap();
+  val followed = fs.open_text_tail(cfg.log_path, cfg.window);
+  if followed.is_err() do
+    db.close().unwrap();
+    stdio.err.write_line("log open failed");
+    return 2;
+  fi
+  val tail = (take! followed).unwrap();
+  val recent = new demo.LogWindow(cfg.window);
+  let int outcome = 0;
+  val seeded = hosted.seed(borrow! mut recent, borrow! tail);
+  tail.release_initial();
+  if seeded.is_err() do
+    stdio.err.write_line("initial log admission failed");
+    set outcome <- 2;
+  else
+    loop {
+      val action = await select<Result<Option<Option<String>>, String>> fair over
+        when readch tail: val line -> hosted.on_log(borrow! mut recent, take! line),
+        when readch stdio.in: val line -> hosted.on_input(borrow! cfg, borrow! recent, borrow! mut db, take! line)
+      end;
+      if action.is_err() do
+        stdio.err.write_line("enrichment failed");
+        set outcome <- 2;
+        break;
+      fi
+      val next = (take! action).unwrap();
+      if next.is_none() do
+        break;
+      fi
+      val output = (take! next).unwrap();
+      if output.is_some() do
+        stdio.out.write_line(output.unwrap());
+      fi
     }
-  end.
-}
-
-
-pub suspends fnc run(): int {
-  const cfg = demo.config();
-  using await sqlite.open(cfg.db_path, read_only = true) as @db {
-   using await fs.tail(cfg.log_path, last = cfg.window, follow = true) as @log {
-    val recent = collections.RingBuffer<demo.LogEntry>(capacity = cfg.window);
-    for line in await log.initial_lines() do
-      recent.push(demo.parse_log(line));
-    done
-    using stdio.in.lines() as input {
-     loop {
-       // Suspend until a source is ready; do select is non-suspending.
-       select<void> {
-         when log >> val result -> {
-           // Follow stream completion before stdin EOF is an error.
-           const line = result.or_throw().require_some();
-           recent.push(demo.parse_log(line));
-         }
-         when input >> val result -> {
-           do match<void> result.or_throw() over
-             on None -> 0,
-             on Some.(line) -> {
-               const event = demo.parse_event(line);
-               if event.level eq cfg.level do
-                 const snapshot = demo.matches(recent, event.uuid);
-                 const user = await demo.find_user(db, event.uuid);
-                 demo.emit(demo.EnrichedEvent(
-                   :event,
-                   :user,
-                   recent_logs: snapshot
-                   ), cfg);
-               fi
-             }
-           end.
-         }
-       }
-     }
-    }
-   }
-  }
+  fi
+  val tail_closed = tail.close();
+  val db_closed = db.close();
+  if tail_closed.is_err() || db_closed.is_err() do
+    stdio.err.write_line("resource retirement failed");
+    return 2;
+  fi
+  return outcome;
 }

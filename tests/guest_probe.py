@@ -113,18 +113,19 @@ def check(command, data, expected, *, fail=False, timeout=5, allow_failure_prefi
 VARIANTS = ("select", "select-plan", "actors", "tasks", "rx", "functional", "flow", "actor_pipeline", "batched")
 
 
-def probe(command, timeout=5, variant="select"):
+def probe(command, timeout=5, variant="select", grant_fixtures=False):
     if variant not in VARIANTS:
         raise ValueError("unknown variant")
     events = (FIX / "events.jsonl").read_bytes()
     expected = json_lines((FIX / "expected.jsonl").read_bytes())
     with tempfile.TemporaryDirectory() as tmp:
-        db, log = Path(tmp) / "users.sqlite", Path(tmp) / "application.log"
+        db, log = Path(tmp).resolve() / "users.sqlite", Path(tmp).resolve() / "application.log"
         with sqlite3.connect(db) as writer:
             writer.executescript((FIX / "schema.sql").read_text(encoding="utf-8"))
         writer.close()
         log.write_bytes((FIX / "application.log").read_bytes())
-        args = [*command, "--db", str(db), "--tail", str(log), "--window", "100", "--level", "error"]
+        grants = ["--allow-read", str(db), "--allow-read", str(log), "--"] if grant_fixtures else []
+        args = [*command, *grants, "--db", str(db), "--tail", str(log), "--window", "100", "--level", "error"]
         check(args, events, expected, timeout=timeout)
         check([*args, "--matched-only"], events, expected[:2], timeout=timeout)
         check(args, b"", [], timeout=timeout)
@@ -138,10 +139,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timeout", type=float, default=5)
     parser.add_argument("--variant", choices=VARIANTS, default="select")
+    parser.add_argument("--grant-fixtures", action="store_true",
+                        help="authorize only the generated fixture DB and log on a hosted Atto launcher")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("supply a trusted executable after --")
-    count = probe(command, args.timeout, args.variant)
+    count = probe(command, args.timeout, args.variant, args.grant_fixtures)
     print(f"BEHAVIOR_MATCH_ONLY: {count} cases; compiler provenance NOT_VERIFIED")

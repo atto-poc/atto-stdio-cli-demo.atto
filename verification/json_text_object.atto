@@ -1,0 +1,25 @@
+import module json_text_object as json_text from "atto.std/json_text_object";
+
+pub fnc main() -> int {
+  val result = json_text.decode("{\"first\":\"hello\",\"unicode\":\"\\uD83D\\uDE00\",\"escape\":\"a\\n\\t\\\"b\"}");
+  if result.is_err() do return 1; fi
+  val object = result.unwrap();
+  if object.size() != 3 do return 2; fi
+  if object.get("first").unwrap_or("") != "hello" do return 3; fi
+  if object.get("unicode").unwrap_or("") != "😀" do return 4; fi
+  if object.get("escape").unwrap_or("") != "a\n\t\"b" do return 5; fi
+  if !json_text.decode("{\"x\":\"a\",\"\\u0078\":\"b\"}").is_err() do return 6; fi
+  if !json_text.decode("{\"x\":\"\\uD800\"}").is_err() do return 7; fi
+  if !json_text.decode("{\"x\":\"\\uDC00\"}").is_err() do return 8; fi
+  if !json_text.decode("{\"x\":true}").is_err() do return 9; fi
+  if !json_text.decode("{\"x\":\"a\",}").is_err() do return 10; fi
+  if !json_text.decode("{\"x\":\"a\"} []").is_err() do return 11; fi
+  if !json_text.decode("{\"x\":\"\\q\"}").is_err() do return 12; fi
+  if !json_text.decode("{\"x\":\"a\n\"}").is_err() do return 13; fi
+  val mut Array<int> quoted = new Array<int>();
+  json_text.append_quoted(borrow! mut quoted, "a\n\t\"\\😀");
+  val encoded = String.from_codepoints(borrow! quoted).unwrap();
+  val roundtrip = json_text.decode("{\"x\":" + encoded + "}").unwrap();
+  if roundtrip.get("x").unwrap_or("") != "a\n\t\"\\😀" do return 14; fi
+  return 0;
+}

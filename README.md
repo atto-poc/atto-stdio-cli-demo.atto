@@ -1,6 +1,6 @@
 # Atto stdio CLI demo
 
-Nine alternative **Atto target-source** implementations of a Unix JSONL enrichment CLI. They are design fixtures, not binaries or claims of current compiler support.
+Nine alternative Atto implementations of a Unix JSONL enrichment CLI. The select and select-plan variants are being qualified as native applications with the declared package and checked shared source. All nine variants now use the modern declared package and shared source-level data contracts. The actor and task variants are undergoing mailbox/task qualification; the reactive, lazy, Flow, actor-pipe and batched variants are modern target-source candidates pending execution. See the verification matrix for executed evidence.
 
 | Variant | Source | Strategy |
 |---|---|---|
@@ -14,17 +14,18 @@ Nine alternative **Atto target-source** implementations of a Unix JSONL enrichme
 | actor pipeline | [actor_pipeline.atto](src/actor_pipeline.atto) | Typed serial actor pipe graph |
 | batched | [batched.atto](src/batched.atto) | Dense columns and bounded SQLite microbatches |
 
-Shared types and correlation logic: [common.atto](src/common.atto). API assumptions and precise lifecycle: [contract](docs/contract.md). The module paths, SQLite/tail/Rx/actor adapter interfaces and some syntax are candidate integration surfaces. Do not package these as runnable Atto commands until real compiler/runtime evidence exists.
+Shared typed validation, bounded log window and JSON encoding: [common.atto](src/common.atto). Generic hosted source composition for the first two variants: [hosted.atto](src/hosted.atto). The actor-based variants use [services.atto](src/services.atto) for sealed serial cache/SQLite actors, correlated typed requests and an independently scheduled tail follower. [pipeline_support.atto](src/pipeline_support.atto) supplies typed source-stage transformations. Each pipeline root owns its services and follower, and joins or cancels its pipeline task within the enclosing lexical task scope; [batch_data.atto](src/batch_data.atto) implements dense columns, grouped source snapshots and one generic prepared SQL IN query. The [contract](docs/contract.md) records lifecycle and candidate APIs for all variants. Compiler-owned `atto.std/json_text_object` supplies strict text-object decoding from `atto-common-source`. The Atto application supplies the lookup SQL, window semantics, event filtering and output JSON; the native providers supply generic checked I/O.
 
 Intended usage (after compilation and host capability admission):
 
 ```sh
-cat events.jsonl | enrich --db users.sqlite --tail application.log --window 100 --level error
+cat events.jsonl | enrich --allow-read "$PWD/users.sqlite" --allow-read "$PWD/application.log" -- \
+  --db "$PWD/users.sqlite" --tail "$PWD/application.log" --window 100 --level error
 ```
 
 Optional `--matched-only` suppresses events with no matches. stdout is exclusively JSONL; diagnostics go to stderr. Both SQLite and log matches are retained. Only the last N complete valid log entries are retained (default 100), including duplicates; UUIDs are canonicalized to lowercase. Seed before accepting stdin.
 
-The `select` and `select plan` variants have the same single-owner semantics. The plan is built once after seeding, then each `await select fair from plan` admits one fresh selection. Entry points use `trap!` to handle ordinary throws; scoped `using` handles owned resources. Any explicit cleanup should use `defer { ... };` in the owning scope instead of `finally`.
+Both select variants have single-owner semantics. The static variant explicitly awaits a fair typed `select`, and the plan variant builds descriptors once after seeding, with each `await select fair from plan` admitting a fresh selection. Checked line results distinguish EOF, skipped events, emitted JSON and failures. Resource retirement is checked on every application exit; the runtime retains responsibility for cancellation and forced retirement. Other variants retain their target `trap!`/scoped resource design until qualification.
 
 ## Run the executable host contract tests
 
@@ -42,4 +43,6 @@ See [V5–V8 contracts](docs/variants-v5-v8.md) for the new adapter boundaries a
 
 On POSIX, run `python3 tests/guest_probe.py -- /absolute/path/to/enrich` with a trusted, already-built executable (or trusted launcher plus arguments). This is a test utility, not the application CLI. It creates a temporary SQLite database and log, checks golden JSONL, matched-only, empty EOF, malformed first record, and malformed input following a valid first record. It bounds stdout/stderr independently and enforces a deadline. It reports `BEHAVIOR_MATCH_ONLY`, not compiler provenance or full parity. It is not a sandbox; use only trusted binaries. The probe uses a real stdin pipe with concurrent bounded stdout/stderr draining; host negative controls include full-duplex pipe pressure, EOF and premature successful exit. Static log fixtures and synthetic child processes do not establish guest-level backpressure, live tail races, permission admission or cancellation correctness.
 
-Use `--variant actor_pipeline` or `--variant batched` before `--` for the two variants with a permitted shorter committed prefix on failure. Success still requires the entire exact ordered result. The bounded batch refinement oracle tests fixed snapshots only; it is not a live scheduling proof.
+Use `--grant-fixtures` before `--` for native Atto launchers requiring exact file read grants; the probe authorizes only its generated SQLite database and log. Use `--variant actor_pipeline` or `--variant batched` before `--` for the two variants with a permitted shorter committed prefix on failure. Success still requires the entire exact ordered result. The bounded batch refinement oracle tests fixed snapshots only; it is not a live scheduling proof.
+
+For the hosted file, SQLite, readiness and cancellation checks, run `python3 tests/guest_hosted_probe.py -- /absolute/path/to/enrich`. The probe explicitly grants only its fixture DB and log, then checks denied grants, symlink escape rejection, strict input, readonly SQLite, pipe pressure, partial live-tail records and SIGTERM while stdin remains open. Run this against each single-owner native variant with one and four configured carriers.
