@@ -22,7 +22,7 @@ pub fnc main() -> int {
   val bool tied = file.timestamp <= replay.timestamp;
   val first_id = next_record(earlier, file, stream).sequence;
   val second_id = next_record(tied, file, replay).sequence;
-  if first_id != stream.sequence do return 1; fi
-  if second_id != file.sequence do return 2; fi
+  if first_id neq stream.sequence do return 1; fi
+  if second_id neq file.sequence do return 2; fi
   return second_id - first_id;
 }
