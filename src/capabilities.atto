@@ -58,10 +58,9 @@ pub susp fnc first_line(using LogTailRead tail, string path) -> Option<string> {
   ^ lines.first();
 }
 
-// The returned view borrows from `line`; `lt!` states that it cannot
-// outlive it (spec/27-inferred-lifetimes.md).
-pub fnc level_of(string line) -> string {
-  lt!(line, result);
+// The result is a read-only loan tied to the lifetime of `line`.
+// Named lifetime parameters bind in the signature (spec/27-inferred-lifetimes.md).
+pub fnc level_of<lt! a>(Borrow<string, lt=a> line) -> Borrow<string, lt=a> {
   ^ line.split_once(" ").map(|(level, _)| -> level).unwrap_or("");
 }
 
