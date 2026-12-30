@@ -10,13 +10,13 @@ import namespace support from +src/pipeline_support;
 pub suspends fnc main(): int {
   const Result<int, Error> x = trap! await get();
   return match x over
-    on Ok(code) -> {
+    on Ok.(-> code) -> {
       return match code over
         on 0 -> 0,
         on _ -> 1,
       end;
     }
-    on Err(err) -> {
+    on Err.(-> err) -> {
       stdio.err.write_line(err.message);
       return 1;
     }
@@ -25,11 +25,11 @@ pub suspends fnc main(): int {
 
 pub suspends fnc get(): int {
   const cfg = demo.config();
-  using await services.open(cfg) as scope {
+  using await services.open(cfg) as @scope {
     const logs = scope.log_ref();
     const db = scope.db_ref();
 
-    using stdio.in.lines() as input {
+    using stdio.in.lines() as @input {
       // Stage factories are lazy, with a single reader and no read-ahead.
       val output = input
         |> stream.map(|line| -> demo.parse_event(line))
