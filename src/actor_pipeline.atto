@@ -89,9 +89,9 @@ susp fnc run(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> 
     return 2;
   fi
   val graph = (take! setup).unwrap();
-  val done = await graph.get_done();
+  val completion = await graph.get_done();
   await stop_stages(decoder, filter, enricher, encoder);
-  if done.is_err() do return 2; fi
+  if completion.is_err() do return 2; fi
   return 0;
 }
 
