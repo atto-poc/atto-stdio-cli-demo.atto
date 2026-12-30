@@ -38,7 +38,7 @@ pub suspends fnc run(): int {
 
         do match<void> next over
           on None -> { return 0; }
-          on Some(lines) -> {
+          on Some.(lines) -> {
             // Dense bounded columns; no per-record task.
             const columns = stream.decode_columns<EventColumns>(
               lines, schema = demo.Event, level = cfg.level
