@@ -1,0 +1,34 @@
+import module demo from "../src/common.atto";
+
+pub fnc main() -> int {
+  val String id = "550e8400-e29b-41d4-a716-446655440000";
+  if demo.canonical_uuid("550E8400-E29B-41D4-A716-446655440000").unwrap() != id do return 1; fi
+  if !demo.canonical_uuid("550e8400-e29b-41d4-a716-44665544000z").is_err() do return 2; fi
+  if !demo.canonical_uuid("550e8400:e29b-41d4-a716-446655440000").is_err() do return 3; fi
+  val args = Array.of("--db", "users.sqlite", "--tail", "application.log", "--window", "2", "--matched-only");
+  val config = demo.config_from_args(borrow! args).unwrap();
+  if config.db_path != "users.sqlite" || config.log_path != "application.log" || config.window != 2 || config.level != "error" || !config.matched_only do return 4; fi
+  val invalid = Array.of("--db", "users.sqlite", "--tail", "application.log", "--window", "10001");
+  if !demo.config_from_args(borrow! invalid).is_err() do return 5; fi
+  val duplicate = Array.of("--db", "users.sqlite", "--tail", "application.log", "--matched-only", "--matched-only");
+  if !demo.config_from_args(borrow! duplicate).is_err() do return 6; fi
+  val recent = new demo.LogWindow(2);
+  recent.push(new demo.LogEntry(id, "t1", "evicted", 10)).unwrap();
+  recent.push(new demo.LogEntry(id, "t2", "kept", 10)).unwrap();
+  val snapshot = recent.matches(id);
+  recent.push(new demo.LogEntry(id, "t3", "new", 10)).unwrap();
+  val current = recent.matches(id);
+  if snapshot.size != 2 || snapshot.get(0).timestamp != "t1" || snapshot.get(1).timestamp != "t2" do return 7; fi
+  if current.size != 2 || current.get(0).timestamp != "t2" || current.get(1).timestamp != "t3" do return 8; fi
+  val event = demo.parse_event("{\"uuid\":\"550E8400-E29B-41D4-A716-446655440000\",\"message\":\"message\\n😀\",\"level\":\"error\"}").unwrap();
+  if event.uuid != id || event.message != "message\n😀" do return 9; fi
+  if !demo.parse_event("{\"uuid\":\"550e8400-e29b-41d4-a716-446655440000\",\"level\":\"error\",\"other\":\"no\"}").is_err() do return 10; fi
+  val log = demo.parse_log("{\"uuid\":\"550e8400-e29b-41d4-a716-446655440000\",\"timestamp\":\"t4\",\"message\":\"log\"}").unwrap();
+  if log.timestamp != "t4" || log.message != "log" do return 11; fi
+  val info = demo.validate_user(id, id, "Alice", "alice@example.test").unwrap();
+  val Option<demo.UserInfo> user = Some(take! info);
+  val encoded = demo.encode(borrow! event, take! user, borrow! current).unwrap();
+  if encoded != "{\"event\":{\"uuid\":\"550e8400-e29b-41d4-a716-446655440000\",\"level\":\"error\",\"message\":\"message\\u000a😀\"},\"user\":{\"uuid\":\"550e8400-e29b-41d4-a716-446655440000\",\"name\":\"Alice\",\"email\":\"alice@example.test\"},\"recent_logs\":[{\"uuid\":\"550e8400-e29b-41d4-a716-446655440000\",\"timestamp\":\"t2\",\"message\":\"kept\"},{\"uuid\":\"550e8400-e29b-41d4-a716-446655440000\",\"timestamp\":\"t3\",\"message\":\"new\"}]}" do return 12; fi
+  if !demo.validate_user(id, "660e8400-e29b-41d4-a716-446655440000", "Alice", "alice@example.test").is_err() do return 13; fi
+  return 0;
+}

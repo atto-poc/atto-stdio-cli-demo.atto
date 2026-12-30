@@ -1,0 +1,94 @@
+import module demo from "./common.atto";
+import namespace fs from std.fs;
+import namespace sqlite from std.db.sqlite;
+
+// Thin source-side composition of directional process endpoints and generic
+// file/SQLite operations. SQL, event admission, window updates, matching and
+// output formation remain entirely in the Atto application.
+define pub module hosted as
+  pub fnc config() -> Result<demo.Config, String> {
+    val mut Array<String> args = new Array<String>();
+    let int index = 0;
+    while index < process.args_count() do
+      args.add(process.arg(index));
+      set index <- index + 1;
+    done
+    return demo.config_from_args(borrow! args);
+  }
+
+  pub fnc seed(borrow! mut demo.LogWindow recent, borrow! fs.TextTail tail) -> Result<bool, String> {
+    for (let int index = 0; index < tail.initial_count(); set index <- index + 1) {
+      val parsed = demo.parse_log(tail.initial_at(index));
+      if parsed.is_err() do return Err("invalid initial log record"); fi
+      val admitted = recent.push((take! parsed).unwrap());
+      if admitted.is_err() do return Err("initial log window quota exceeded"); fi
+    }
+    return Ok(true);
+  }
+
+  fnc read_user_row(borrow! mut sqlite.Statement statement, String id) -> Result<Option<demo.UserInfo>, String> {
+    val bound = statement.bind_text(1, id);
+    if bound.is_err() do return Err("SQLite parameter binding failed"); fi
+    val stepped = statement.step();
+    if stepped.is_err() do return Err("SQLite query failed"); fi
+    if !stepped.unwrap() do return Ok(None); fi
+    val uuid = statement.column_text(0);
+    val name = statement.column_text(1);
+    val email = statement.column_text(2);
+    if uuid.is_err() || name.is_err() || email.is_err() do return Err("invalid SQLite text field"); fi
+    val parsed = demo.validate_user(id, uuid.unwrap(), name.unwrap(), email.unwrap());
+    if parsed.is_err() do return Err("invalid SQLite user row"); fi
+    val after = statement.step();
+    if after.is_err() || after.unwrap() do return Err("SQLite query must return at most one row"); fi
+    return Ok(Some((take! parsed).unwrap()));
+  }
+
+  pub fnc find_user(borrow! mut sqlite.Connection db, String id) -> Result<Option<demo.UserInfo>, String> {
+    val prepared = db.prepare("SELECT uuid, name, email FROM users WHERE uuid = ?1");
+    if prepared.is_err() do return Err("SQLite statement preparation failed"); fi
+    val statement = (take! prepared).unwrap();
+    val result = read_user_row(borrow! mut statement, id);
+    val closed = statement.close();
+    if closed.is_err() do return Err("SQLite statement retirement failed"); fi
+    return take! result;
+  }
+
+  // Outer None is input EOF. Some(None) is an admitted record that did not
+  // produce output. Some(Some(text)) is one complete JSONL record. Errors are
+  // distinct from these three states. Neither borrowed resource crosses the
+  // subsequent root output park.
+  pub fnc on_log(borrow! mut demo.LogWindow recent, take! Result<Option<String>, IoError> received) -> Result<Option<Option<String>>, String> {
+    if received.is_err() do return Err("log read failed"); fi
+    val next = (take! received).unwrap();
+    if next.is_none() do return Err("log stream ended before stdin EOF"); fi
+    val parsed = demo.parse_log(next.unwrap());
+    if parsed.is_err() do return Err("invalid log record"); fi
+    val admitted = recent.push((take! parsed).unwrap());
+    if admitted.is_err() do return Err("log window quota exceeded"); fi
+    return Ok(Some(None));
+  }
+
+  pub fnc on_input(borrow! demo.Config cfg, borrow! demo.LogWindow recent, borrow! mut sqlite.Connection db, take! Result<Option<String>, IoError> received) -> Result<Option<Option<String>>, String> {
+    if received.is_err() do return Err("stdin read failed"); fi
+    val next = (take! received).unwrap();
+    if next.is_none() do return Ok(None); fi
+    val parsed = demo.parse_event(next.unwrap());
+    if parsed.is_err() do return Err("invalid event record"); fi
+    val event = (take! parsed).unwrap();
+    if event.level != cfg.level do return Ok(Some(None)); fi
+    val logs = recent.matches(event.uuid);
+    val found = find_user(borrow! mut db, event.uuid);
+    if found.is_err() do return Err("SQLite enrichment failed"); fi
+    val user = (take! found).unwrap();
+    if cfg.matched_only && user.is_none() && logs.size == 0 do return Ok(Some(None)); fi
+    val encoded = demo.encode(borrow! event, take! user, borrow! logs);
+    if encoded.is_err() do return Err("enrichment output quota exceeded"); fi
+    return Ok(Some(Some(encoded.unwrap())));
+  }
+
+  pub fnc on_selected(int index, borrow! demo.Config cfg, borrow! mut demo.LogWindow recent, borrow! mut sqlite.Connection db, take! Result<Option<String>, IoError> value) -> Result<Option<Option<String>>, String> {
+    if index == 0 do return on_log(borrow! mut recent, take! value); fi
+    if index == 1 do return on_input(borrow! cfg, borrow! recent, borrow! mut db, take! value); fi
+    return Err("invalid select plan ordinal");
+  }
+end

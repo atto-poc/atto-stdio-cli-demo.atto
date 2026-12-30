@@ -1,102 +1,284 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// TARGET SOURCE: shared schema and candidate host adapters; not guest certified.
-import namespace json from std.json;
-import namespace sqlite from std.db.sqlite;
-import namespace cli from std.cli;
-import namespace fs from std.fs;
-import namespace stdio from std.io;
-import namespace collections from std.collections;
+namespace cli_demo;
 
-define pub struct Event as
-  UUID uuid;
-  string level;
-  string message;
+import module json_text_object as json_text from "atto.std/json_text_object";
+
+// The source owns all enrichment data, validation, ordering and serialization.
+// Host providers supply generic process, file, SQLite and directional stdio
+// operations; they never receive an enrichment-specific request.
+define pub module demo as
+  pub define class Event as
+    pub val String uuid;
+    pub val String level;
+    pub val String message;
+  end
+
+  pub define class LogEntry as
+    pub val String uuid;
+    pub val String timestamp;
+    pub val String message;
+    pub val int payload_bytes;
+  end
+
+  pub define class UserInfo as
+    pub val String uuid;
+    pub val String name;
+    pub val String email;
+  end
+
+  pub define class Config as
+    pub val String db_path;
+    pub val String log_path;
+    pub val int window;
+    pub val String level;
+    pub val bool matched_only;
+  end
+
+  // The wire value is a canonical lower-case 36-character UUID string.
+  // Validate the exact shape before changing case; no substring extraction.
+  pub fnc canonical_uuid(String value) -> Result<String, String> {
+    val points = value.codepoints();
+    if points.size != 36 do return Err("invalid UUID length"); fi
+    val mut Array<int> normalized = new Array<int>();
+    for (let int index = 0; index < 36; set index <- index + 1) {
+      let int scalar = points.get(index);
+      if index == 8 || index == 13 || index == 18 || index == 23 do
+        if scalar != 45 do return Err("invalid UUID delimiter"); fi
+      else
+        if scalar >= 65 && scalar <= 70 do set scalar <- scalar + 32; fi
+        if !(scalar >= 48 && scalar <= 57) && !(scalar >= 97 && scalar <= 102) do
+          return Err("invalid UUID digit");
+        fi
+      fi
+      normalized.add(scalar);
+    }
+    return Ok(String.from_codepoints(borrow! normalized).unwrap());
+  }
+
+  fnc byte_size(String text) -> int {
+    let int bytes = 0;
+    val points = text.codepoints();
+    for (const scalar of points) {
+      set bytes <- bytes + json_text.utf8_width(scalar);
+    }
+    return bytes;
+  }
+
+  fnc parse_window(String value) -> Result<int, String> {
+    val points = value.codepoints();
+    if points.size < 1 || points.size > 5 do return Err("invalid window"); fi
+    let int number = 0;
+    for (const scalar of points) {
+      if scalar < 48 || scalar > 57 do return Err("invalid window"); fi
+      set number <- number * 10 + scalar - 48;
+    }
+    if number < 1 || number > 10000 do return Err("window must be in 1..10000"); fi
+    return Ok(number);
+  }
+
+  // Application options only. Launcher capability flags are parsed outside the
+  // guest, and never reach this routine or grant any additional authority.
+  pub fnc config_from_args(borrow! Array<String> args) -> Result<Config, String> {
+    let String db_path = "";
+    let String log_path = "";
+    let String level = "error";
+    let int window = 100;
+    let bool matched_only = false;
+    let bool level_set = false;
+    let bool window_set = false;
+    let int index = 0;
+    while index < args.size do
+      val String flag = args.get(index);
+      set index <- index + 1;
+      if flag eq "--matched-only" do
+        if matched_only do return Err("duplicate --matched-only"); fi
+        set matched_only <- true;
+      else
+        if index >= args.size do return Err("missing flag value"); fi
+        val String value = args.get(index);
+        set index <- index + 1;
+        if value eq "" || value.starts_with("--") do return Err("missing flag value"); fi
+        if flag eq "--db" do
+          if db_path != "" do return Err("duplicate --db"); fi
+          set db_path <- value;
+        elif flag eq "--tail" do
+          if log_path != "" do return Err("duplicate --tail"); fi
+          set log_path <- value;
+        elif flag eq "--level" do
+          if level_set do return Err("duplicate --level"); fi
+          set level <- value;
+          set level_set <- true;
+        elif flag eq "--window" do
+          if window_set do return Err("duplicate --window"); fi
+          val parsed = parse_window(value);
+          if parsed.is_err() do return Err("window must be in 1..10000"); fi
+          set window <- parsed.unwrap();
+          set window_set <- true;
+        else
+          return Err("unknown option");
+        fi
+      fi
+    done
+    if db_path eq "" || log_path eq "" do return Err("--db and --tail are required"); fi
+    return Ok(new Config(db_path, log_path, window, level, matched_only));
+  }
+
+  pub fnc parse_event(String line) -> Result<Event, String> {
+    val parsed = json_text.decode(line);
+    if parsed.is_err() do return Err("invalid event JSON"); fi
+    val object = parsed.unwrap();
+    if object.size() != 3 do return Err("event fields differ from schema"); fi
+    val id = object.get("uuid");
+    val level = object.get("level");
+    val message = object.get("message");
+    if id.is_none() || level.is_none() || message.is_none() do return Err("missing event field"); fi
+    val uuid = canonical_uuid(id.unwrap());
+    if uuid.is_err() do return Err("invalid event UUID"); fi
+    return Ok(new Event(uuid.unwrap(), level.unwrap(), message.unwrap()));
+  }
+
+  pub fnc parse_log(String line) -> Result<LogEntry, String> {
+    val parsed = json_text.decode(line);
+    if parsed.is_err() do return Err("invalid log JSON"); fi
+    val object = parsed.unwrap();
+    if object.size() != 3 do return Err("log fields differ from schema"); fi
+    val id = object.get("uuid");
+    val timestamp = object.get("timestamp");
+    val message = object.get("message");
+    if id.is_none() || timestamp.is_none() || message.is_none() do return Err("missing log field"); fi
+    val uuid = canonical_uuid(id.unwrap());
+    if uuid.is_err() do return Err("invalid log UUID"); fi
+    return Ok(new LogEntry(uuid.unwrap(), timestamp.unwrap(), message.unwrap(), byte_size(line)));
+  }
+
+  // Fixed-size circular source-owned cache. Admission is transactional: a
+  // failed byte quota check leaves every existing entry and the cursor intact.
+  pub define class LogWindow as
+    val int capacity;
+    val mut Array<LogEntry> rows = new Array<LogEntry>();
+    let int next_index = 0;
+    let int retained_bytes = 0;
+
+    pub push(mut self)(take! LogEntry entry) -> Result<bool, String> {
+      if self.capacity < 1 || self.capacity > 10000 do return Err("invalid log window"); fi
+      let int next_bytes = self.retained_bytes + entry.payload_bytes;
+      if self.rows.size == self.capacity do
+        set next_bytes <- next_bytes - self.rows.get(self.next_index).payload_bytes;
+      fi
+      if next_bytes > 16777216 do return Err("log window byte quota exceeded"); fi
+      if self.rows.size < self.capacity do
+        self.rows.add(take! entry);
+      else
+        self.rows.set(self.next_index, take! entry);
+        set self.next_index <- self.next_index + 1;
+        if self.next_index == self.capacity do set self.next_index <- 0; fi
+      fi
+      set self.retained_bytes <- next_bytes;
+      return Ok(true);
+    }
+
+    pub matches(String id) -> Array<LogEntry> {
+      val mut Array<LogEntry> result = new Array<LogEntry>();
+      for (let int offset = 0; offset < self.rows.size; set offset <- offset + 1) {
+        let int index = self.next_index + offset;
+        if index >= self.rows.size do set index <- index - self.rows.size; fi
+        val row = self.rows.get(index);
+        if row.uuid eq id do
+          result.add(new LogEntry(row.uuid, row.timestamp, row.message, row.payload_bytes));
+        fi
+      }
+      return take! result;
+    }
+  end
+
+  pub fnc validate_user(String expected, String id, String name, String email) -> Result<UserInfo, String> {
+    val parsed = canonical_uuid(id);
+    if parsed.is_err() do return Err("invalid database UUID"); fi
+    if parsed.unwrap() != expected do return Err("incorrect database UUID"); fi
+    if byte_size(name) > 65536 || byte_size(email) > 65536 do return Err("oversized database field"); fi
+    return Ok(new UserInfo(expected, name, email));
+  }
+
+  // A single complete JSONL record has a finite encoded byte budget. The
+  // buffer grows only after checking the exact number of bytes a field adds.
+  define class JsonWriter as
+    val mut Array<int> output = new Array<int>();
+    let int bytes = 0;
+    let bool failed = false;
+
+    reserve(mut self)(int amount) -> bool {
+      if self.failed do return false; fi
+      if amount < 0 || amount > 1048576 - self.bytes do
+        set self.failed <- true;
+        return false;
+      fi
+      set self.bytes <- self.bytes + amount;
+      return true;
+    }
+
+    pub literal(mut self)(String text) -> void {
+      val points = text.codepoints();
+      if !self.reserve(byte_size(text)) do return; fi
+      for (const scalar of points) { self.output.add(scalar); }
+    }
+
+    pub quote(mut self)(String text) -> void {
+      let int encoded_bytes = 2;
+      val points = text.codepoints();
+      for (const scalar of points) {
+        if scalar == 34 || scalar == 92 do
+          set encoded_bytes <- encoded_bytes + 2;
+        elif scalar < 32 do
+          set encoded_bytes <- encoded_bytes + 6;
+        else
+          set encoded_bytes <- encoded_bytes + json_text.utf8_width(scalar);
+        fi
+      }
+      if !self.reserve(encoded_bytes) do return; fi
+      json_text.append_quoted(borrow! mut self.output, text);
+    }
+
+    pub finish() -> Result<String, String> {
+      if self.failed do return Err("enrichment output byte quota exceeded"); fi
+      return Ok(String.from_codepoints(borrow! self.output).unwrap());
+    }
+  end
+
+  pub fnc encode(borrow! Event event, take! Option<UserInfo> user, borrow! Array<LogEntry> logs) -> Result<String, String> {
+    val writer = new JsonWriter();
+    writer.literal("{\"event\":{\"uuid\":");
+    writer.quote(event.uuid);
+    writer.literal(",\"level\":");
+    writer.quote(event.level);
+    writer.literal(",\"message\":");
+    writer.quote(event.message);
+    writer.literal("},\"user\":");
+    if user.is_none() do
+      writer.literal("null");
+    else
+      // Consume the owned optional row only after checking its variant.
+      val info = user.unwrap();
+      writer.literal("{\"uuid\":");
+      writer.quote(info.uuid);
+      writer.literal(",\"name\":");
+      writer.quote(info.name);
+      writer.literal(",\"email\":");
+      writer.quote(info.email);
+      writer.literal("}");
+    fi
+    writer.literal(",\"recent_logs\":[");
+    let bool first = true;
+    for (const row of logs) {
+      if !first do writer.literal(","); fi
+      set first <- false;
+      writer.literal("{\"uuid\":");
+      writer.quote(row.uuid);
+      writer.literal(",\"timestamp\":");
+      writer.quote(row.timestamp);
+      writer.literal(",\"message\":");
+      writer.quote(row.message);
+      writer.literal("}");
+    }
+    writer.literal("]}");
+    return writer.finish();
+  }
 end
-
-define pub struct LogEntry as
-  UUID uuid;
-  string timestamp;
-  string message;
-end
-
-define pub struct UserInfo as
-  UUID uuid;
-  string name;
-  string email;
-end
-
-define pub struct EnrichedEvent as
-  Event event;
-  Option<UserInfo> user;
-  List<LogEntry> recent_logs;
-end
-
-define pub struct Config as
-  string db_path;
-  string log_path;
-  int window;
-  string level;
-  bool matched_only;
-end
-
-pub fnc config(): Config {
-  // Candidate typed CLI adapter; rejects unknown/missing flags.
-  const args = cli.parse();
-  const n = args.get_int("window", default = 100);
-  if n < 1 or n > 10000 do
-    throw! new Error("window must be in 1..10000");
-  fi
-  return Config(
-    db_path = args.get_string("db"),
-    log_path = args.get_string("tail"),
-    window = n,
-    level = args.get_string("level", default = "error"),
-    matched_only = args.get_bool("matched-only", default = false)
-  );
-}
-
-pub fnc parse_event(string line): Event {
-  return json.decode<Event>(line);
-}
-
-pub fnc parse_log(string line): LogEntry {
-  return json.decode<LogEntry>(line);
-}
-
-pub fnc matches(
-  collections.RingBuffer<LogEntry> recent,
-  UUID id
-) -> List<LogEntry> {
-  // Owned immutable snapshot, no cache borrow escapes.
-  return recent.filter(|entry| -> entry.uuid eq id).collect_owned();
-}
-
-// Caller holds one checked read guard for the entire bounded grouped snapshot.
-pub fnc matches_grouped(
-  collections.RingBuffer<LogEntry> recent,
-  List<UUID> ids
-) -> Map<UUID, List<LogEntry>> {
-  if ids.length > 32 do
-    throw! new Error("too many grouped lookup keys");
-  fi
-  val groups = Map<UUID, List<LogEntry>>();
-  for id in ids do
-    groups.set(id, matches(recent, id));
-  done
-  return groups;
-}
-
-pub suspends fnc find_user(sqlite.Connection db, UUID id) -> Option<UserInfo> {
-  return await db.query_optional<UserInfo>(
-    "SELECT uuid, name, email FROM users WHERE uuid = ?1",
-    [id.to_string()]
-  );
-}
-
-pub fnc emit(EnrichedEvent row, Config cfg): void {
-  if cfg.matched_only and row.user.is_none() and row.recent_logs.is_empty() do
-    return;
-  fi
-  stdio.out.write_line(json.encode(row));
-}

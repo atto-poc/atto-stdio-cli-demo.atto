@@ -1,0 +1,23 @@
+schema_version = "1"
+
+[project]
+name = "atto-stdio-cli-demo"
+version = "0.1.0"
+root = "."
+
+[package]
+name = "@atto-poc.stdio.cli"
+version = "0.1.0"
+
+[source]
+roots = ["src", "verification"]
+import_paths = []
+
+[namespaces]
+cli_demo = "src/common.atto"
+
+[exports]
+common = "cli_demo"
+
+[entrypoints]
+main = "src/select.atto"

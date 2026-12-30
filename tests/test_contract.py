@@ -84,7 +84,9 @@ class Contract(unittest.TestCase):
     def test_select_source_uses_suspending_form(self):
         # Source-only guard; does not prove compiler suspension lowering.
         source = (ROOT / "src" / "select.atto").read_text()
-        self.assertRegex(source, r"(?m)^\s*select(?:<void>)?\s*\{")
+        self.assertRegex(source, r"await select<Result<Option<Option<String>>, String>> fair over")
+        self.assertEqual(source.count("when readch "), 2)
+        self.assertNotIn("SelectPlan.from_list", source)
         self.assertNotRegex(source, r"(?m)^\s*do\s+select\b")
 
     def test_diagnostics_use_buffered_stdio_target(self):
@@ -92,7 +94,12 @@ class Contract(unittest.TestCase):
         for variant in ("functional", "actors", "tasks", "rx", "select", "select-plan", "flow", "actor_pipeline", "batched"):
             with self.subTest(variant=variant):
                 source = (ROOT / "src" / (variant + ".atto")).read_text()
-                self.assertEqual(source.count("stdio.err.write_line(err.message);"), 1)
+                if variant in ("select", "select-plan"):
+                    self.assertIn("if action.is_err() do", source)
+                    self.assertIn('stdio.err.write_line("enrichment failed");', source)
+                    self.assertRegex(source, r"set outcome <- 2;\s*break;")
+                else:
+                    self.assertEqual(source.count("stdio.err.write_line(err.message);"), 1)
                 self.assertNotRegex(source, r"await\s+stdio\.err\.write_line")
         source = (ROOT / "src" / "functional.atto").read_text()
         self.assertIn("await scope.run_or_fail(stream.write_lines(output, stdio.out));", source)
@@ -101,10 +108,15 @@ class Contract(unittest.TestCase):
     def test_buffered_stdout_and_explicit_pipeline_completion(self):
         # Source-only guard, not a compiler or reactor test.
         common = (ROOT / "src" / "common.atto").read_text()
-        self.assertRegex(common, r"(?m)^pub fnc emit\(")
-        self.assertEqual(common.count("stdio.out.write_line(json.encode(row));"), 1)
-        self.assertNotRegex(common, r"await\s+stdio\.out\.write_line")
-        for variant in ("select", "select-plan", "actors", "tasks", "flow", "batched"):
+        self.assertRegex(common, r"(?m)^\s*pub fnc encode\(")
+        self.assertNotIn("stdio.out", common)
+        for variant in ("select", "select-plan"):
+            with self.subTest(variant=variant):
+                source = (ROOT / "src" / (variant + ".atto")).read_text()
+                self.assertEqual(source.count("stdio.out.write_line(output.unwrap());"), 1)
+                self.assertIn("if output.is_some() do", source)
+                self.assertNotRegex(source, r"await\s+stdio\.out\.write_line")
+        for variant in ("actors", "tasks", "flow", "batched"):
             with self.subTest(variant=variant):
                 source = (ROOT / "src" / (variant + ".atto")).read_text()
                 self.assertEqual(source.count("demo.emit("), 1)
@@ -124,32 +136,43 @@ class Contract(unittest.TestCase):
         for variant in ("select", "select-plan", "actors", "tasks", "rx", "functional", "flow", "actor_pipeline", "batched"):
             with self.subTest(variant=variant):
                 source = (ROOT / "src" / (variant + ".atto")).read_text()
-                self.assertRegex(source, r"(?m)^pub suspends fnc main\(\): int \{")
+                self.assertRegex(source, r"(?m)^pub susp(?:ends)? fnc main\(\)(?::| ->) int \{")
 
     def test_select_plan_source_contract(self):
         source = (ROOT / "src" / "select-plan.atto").read_text()
         self.assertEqual(source.count("SelectPlan.from_list("), 1)
         self.assertEqual(source.count("SelectCase.read("), 2)
-        self.assertLess(source.index("await log.initial_lines()"), source.index("SelectPlan.from_list("))
-        self.assertLess(source.index("SelectCase.read(log)"), source.index("SelectCase.read(input)"))
+        self.assertLess(source.index("tail.release_initial();"), source.index("SelectPlan.from_list("))
+        self.assertLess(source.index("SelectCase.read(tail)"), source.index("SelectCase.read(stdio.in)"))
         self.assertLess(source.index("SelectPlan.from_list("), source.index("loop {"))
         self.assertEqual(source.count("await select fair from plan"), 1)
         self.assertNotRegex(source, r"(?m)^\s*(?:do|try|nb)\s+select\b")
-        self.assertIn("do match<void> selected.index over", source)
-        self.assertIn("on 0 ->", source)
-        self.assertIn("on 1 ->", source)
-        self.assertIn("on None -> { return 0; }", source)
-        self.assertIn("result.or_throw().require_some()", source)
-        self.assertIn('throw! new Error("invalid select plan ordinal")', source)
+        self.assertIn("hosted.on_selected(selected.index", source)
+        self.assertIn("take! selected.value", source)
+        self.assertIn("if action.is_err() do", source)
+        self.assertIn("if next.is_none() do break; fi", source)
+        self.assertLess(source.index("plan.close();"), source.index("tail.close();"))
+        hosted = (ROOT / "src" / "hosted.atto").read_text()
+        self.assertIn("if index == 0 do return on_log(", hosted)
+        self.assertIn("if index == 1 do return on_input(", hosted)
+        self.assertIn('return Err("invalid select plan ordinal");', hosted)
+        self.assertIn('return Err("log stream ended before stdin EOF");', hosted)
 
     def test_entrypoints_use_trap_and_no_finally(self):
         for variant in ("select", "select-plan", "actors", "tasks", "rx", "functional", "flow", "actor_pipeline", "batched"):
             with self.subTest(variant=variant):
                 source = (ROOT / "src" / (variant + ".atto")).read_text()
-                self.assertEqual(source.count("trap! await "), 1)
                 self.assertNotRegex(source, r"(?m)^\s*try\s*\{|\}\s*(?:catch|finally)\b")
-                self.assertLess(source.index("trap! await "), source.index("stdio.err.write_line(err.message);"))
-                self.assertRegex(source, r"on Err\.?\((-> ?)?err\) -> \{\s*stdio.err.write_line\(err.message\);\s*return 1;")
+                if variant in ("select", "select-plan"):
+                    self.assertIn("if action.is_err() do", source)
+                    self.assertIn("set outcome <- 2;", source)
+                    self.assertIn("val tail_closed = tail.close();", source)
+                    self.assertIn("val db_closed = db.close();", source)
+                    self.assertIn("return outcome;", source)
+                else:
+                    self.assertEqual(source.count("trap! await "), 1)
+                    self.assertLess(source.index("trap! await "), source.index("stdio.err.write_line(err.message);"))
+                    self.assertRegex(source, r"on Err\.?\((-> ?)?err\) -> \{\s*stdio.err.write_line\(err.message\);\s*return 1;")
 
     def test_golden(self):
         expected = [json.loads(x) for x in self.fixture("expected.jsonl")]
