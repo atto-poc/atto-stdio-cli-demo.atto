@@ -5,7 +5,7 @@ set -euo pipefail
 verify_checkout() {
     local directory="$1" revision="$2" tree="$3"
     test "$(git -C "$directory" rev-parse HEAD)" = "$revision"
-    test "$(git -C "$directory" rev-parse HEAD^{tree})" = "$tree"
+    test "$(git -C "$directory" rev-parse 'HEAD^{tree}')" = "$tree"
     test -z "$(git -C "$directory" status --porcelain)"
 }
 
@@ -19,7 +19,7 @@ fetch_exact() {
 }
 
 cd "$GITHUB_WORKSPACE"
-demo_tree="$(git rev-parse HEAD^{tree})"
+demo_tree="$(git rev-parse 'HEAD^{tree}')"
 verify_checkout "$GITHUB_WORKSPACE" "$DEMO_REVISION" "$demo_tree"
 printf 'demo=%s tree=%s\n' "$DEMO_REVISION" "$demo_tree"
 
@@ -30,7 +30,7 @@ mkdir -p "$output"
 fetch_exact "$COMPILER_REPOSITORY" "$COMPILER_REVISION" "$COMPILER_TREE" "$compiler_root"
 printf 'compiler=%s revision=%s tree=%s\n' "$COMPILER_REPOSITORY" "$COMPILER_REVISION" "$COMPILER_TREE"
 
-if [[ "$BACKEND" == cranelift ]]; then
+if [[ "$BACKEND" == cranelift || "$BACKEND" == llvm ]]; then
     runtime_root="$RUNNER_TEMP/runtime"
     fetch_exact atto-source.llvm "$RUNTIME_REVISION" "$RUNTIME_TREE" "$runtime_root"
 else
@@ -121,12 +121,18 @@ PY
 
     for carriers in 1 4; do
         export ATTO_ROOT_CARRIERS="$carriers"
+        # LLVM and Cranelift default to four carriers when the launcher
+        # receives no flag. NativeAOT reads ATTO_ROOT_CARRIERS directly.
+        command=("$binary")
+        if [[ "$BACKEND" != net ]]; then
+            command+=(--carriers "$carriers")
+        fi
         printf 'EXECUTING variant=%s carriers=%s\n' "$variant" "$carriers"
-        python3 -B tests/guest_probe.py --variant "$variant" --grant-fixtures -- "$binary"
-        python3 -B tests/guest_hosted_probe.py -- "$binary"
-        python3 -B tests/guest_quota_probe.py -- "$binary"
+        python3 -B tests/guest_probe.py --variant "$variant" --grant-fixtures -- "${command[@]}"
+        python3 -B tests/guest_hosted_probe.py -- "${command[@]}"
+        python3 -B tests/guest_quota_probe.py -- "${command[@]}"
         if [[ "$variant" == actor_pipeline ]]; then
-            python3 -B tests/guest_pipeline_failure_probe.py "$binary"
+            python3 -B tests/guest_pipeline_failure_probe.py -- "${command[@]}"
         fi
     done
 done
