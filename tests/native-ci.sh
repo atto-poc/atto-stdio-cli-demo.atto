@@ -135,6 +135,7 @@ PY
         python3 -B tests/guest_hosted_probe.py -- "${command[@]}"
         python3 -B tests/guest_quota_probe.py -- "${command[@]}"
         if [[ "$variant" == actor_pipeline ]]; then
+            ATTO_WORKERS_MAX_CHILDREN=1 python3 -B tests/guest_workers_probe.py -- "${command[@]}"
             ATTO_WORKERS_MAX_CHILDREN=5 python3 -B tests/guest_workers_probe.py -- "${command[@]}"
             python3 -B tests/guest_pipeline_failure_probe.py -- "${command[@]}"
         fi
