@@ -15,7 +15,7 @@ fnc run_command(string name): int {
   return 0;
 }
 
-fnc traced_command(string name): int {
+fnc traced_command(string name) -> int {
   using telemetry.span("cli.command") as mut @span {
     span.set_attribute("cli.name", name);
     if span.is_recording() do
@@ -38,8 +38,9 @@ define pub struct BuildProfile as
   bool aot;
   bool zero_gc;
   bool jit;
+end;
 
-pub fnc gap_fill(): BuildProfile {
+pub fnc gap_fill() -> BuildProfile {
   val int rc = traced_command("status");
   if rc != 0 do
     return BuildProfile(aot: false, zero_gc: false, jit: true);
