@@ -27,6 +27,18 @@ Optional `--matched-only` suppresses events with no matches. stdout is exclusive
 
 Both select variants have single-owner semantics. The static variant explicitly awaits a fair typed `select`, and the plan variant builds descriptors once after seeding, with each `await select fair from plan` admitting a fresh selection. Checked line results distinguish EOF, skipped events, emitted JSON and failures. Resource retirement is checked on every application exit; the runtime retains responsibility for cancellation and forced retirement. Other variants retain their target `trap!`/scoped resource design until qualification.
 
+## Borrowing from two owners
+
+[Merging log cursors](verification/log_cursor.atto) reads the earlier of two pending log
+entries and breaks timestamp ties in favor of the left cursor. Both cursors remain owned by
+the caller. The shared `lt=entry` limits the returned view to the time both inputs are valid.
+Only the selected sequence number is copied out. The guest exits with `12`, the difference
+between the two selected sequence numbers.
+
+Run this standalone example with a compiler that supports the
+[named lifetime syntax](https://github.com/atto-lang/atto-spec/blob/6c0d0d0c635c2bd10efd3206b806289c95d13928/spec/27-inferred-lifetimes.md).
+The `lt!` binder is part of the signature. Ordinary calls infer their loans.
+
 ## Run the executable host contract tests
 
 ```sh
