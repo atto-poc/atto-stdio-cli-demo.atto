@@ -20,8 +20,9 @@ class ServiceActorSource(unittest.TestCase):
 
     def test_all_existing_adapter_operations_have_message_arms(self):
         source = (ROOT / "src/services.atto").read_text()
+        self.assertEqual(source.count("do match mail.value over"), 2)
         for variant in ("AppendLog", "FindLogs", "FindGrouped", "FindUser", "FindUsers"):
-            self.assertEqual(len(re.findall(r"\bis " + variant + r" as request ->", source)), 1)
+            self.assertEqual(len(re.findall(r"\bon is " + variant + r" as val request ->", source)), 1)
         self.assertGreaterEqual(source.count("mail.respond_with("), 5)
         self.assertNotIn("ReplyPort", source)
         self.assertEqual(source.count("implements UnaryRequest<"), 5)

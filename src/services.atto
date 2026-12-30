@@ -38,8 +38,8 @@ define pub module services as
     }
 
     receive(ActorMail<AppendLog | FindLogs | FindGrouped> mail): void using state.read, state.write {
-      do match<void> mail.value over
-        is AppendLog as request -> {
+      do match mail.value over
+        on is AppendLog as val request -> {
           val parsed = demo.parse_log(request.line);
           if parsed.is_err() do
             mail.respond_with(Err("invalid log record")).unwrap();
@@ -49,12 +49,12 @@ define pub module services as
             mail.respond_with(take! admitted).unwrap();
           fi
         }
-        is FindLogs as request -> {
+        on is FindLogs as val request -> {
           val String id = request.id;
           val snapshot = self.handle_state(critical-read |s| -> s.recent.entries_for(id));
           mail.respond_with(take! snapshot).unwrap();
         }
-        is FindGrouped as request -> {
+        on is FindGrouped as val request -> {
           if request.ids.size < 1 || request.ids.size > 32 do
             mail.respond_with(Err("invalid grouped log key count")).unwrap();
           else
@@ -62,7 +62,7 @@ define pub module services as
             mail.respond_with(Ok(take! groups)).unwrap();
           fi
         }
-      end;
+      end
     }
   end
 
@@ -92,8 +92,8 @@ define pub module services as
     }
 
     receive(ActorMail<FindUser | FindUsers> mail): void using state.write {
-      do match<void> mail.value over
-        is FindUser as request -> {
+      do match mail.value over
+        on is FindUser as val request -> {
           val held = checkout();
           if held.is_none() do
             mail.respond_with(Err("SQLite actor connection retired")).unwrap();
@@ -104,7 +104,7 @@ define pub module services as
             mail.respond_with(take! result).unwrap();
           fi
         }
-        is FindUsers as request -> {
+        on is FindUsers as val request -> {
           val held = checkout();
           if held.is_none() do
             mail.respond_with(Err("SQLite actor connection retired")).unwrap();
@@ -115,7 +115,7 @@ define pub module services as
             mail.respond_with(take! result).unwrap();
           fi
         }
-      end;
+      end
     }
 
     tear_down(): void using state.write {
@@ -160,7 +160,7 @@ define pub module services as
   }
 
   define class TailSelection as
-    pub val bool stop;
+    pub val bool should_stop;
     pub val Option<Result<Option<String>, IoError>> line;
   end
 
@@ -189,9 +189,9 @@ define pub module services as
     loop {
       val selected = await select<TailSelection> fair over
         when readch tail: val line -> new TailSelection(false, Some(take! line)),
-        when readch stop_signal: bool done -> new TailSelection(done, None)
+        when readch stop_signal: bool stopping -> new TailSelection(stopping, None)
       end;
-      if selected.stop do break; fi
+      if selected.should_stop do break; fi
       val received = (take! selected.line).unwrap();
       if received.is_err() do set status <- 2; break; fi
       val line = (take! received).unwrap();
