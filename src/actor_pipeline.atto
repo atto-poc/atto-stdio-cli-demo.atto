@@ -68,10 +68,10 @@ susp fnc stop_stages(ActorRef<JsonDecoder> decoder, ActorRef<EventFilter> filter
 }
 
 susp fnc run(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db, String level, bool matched_only) -> int {
-  val decoder = spawn JsonDecoder() with { resources { mailbox_capacity = 1; } };
-  val filter = spawn EventFilter(level) with { resources { mailbox_capacity = 1; } };
-  val enricher = spawn UUIDEnricher(logs, db, matched_only) with { resources { mailbox_capacity = 1; } };
-  val encoder = spawn JsonEncoder() with { resources { mailbox_capacity = 1; } };
+  val decoder = spawn JsonDecoder() with { supervisor = workers; resources { mailbox_capacity = 1; } };
+  val filter = spawn EventFilter(level) with { supervisor = workers; resources { mailbox_capacity = 1; } };
+  val enricher = spawn UUIDEnricher(logs, db, matched_only) with { supervisor = workers; resources { mailbox_capacity = 1; } };
+  val encoder = spawn JsonEncoder() with { supervisor = workers; resources { mailbox_capacity = 1; } };
   // The graph must reserve bounded credits and commit every edge before
   // stdin demand is released. Connecting STARTING actors is legal; DATA
   // is fenced until each becomes READY.
@@ -123,8 +123,8 @@ pub susp fnc main() -> int {
     return 2;
   fi
   val cfg = (take! configured).unwrap();
-  val logs = await spawn services.LogCache(cfg.window);
-  val db = await spawn services.SQLiteService(cfg.db_path);
+  val logs = await spawn services.LogCache(cfg.window) under workers;
+  val db = await spawn services.SQLiteService(cfg.db_path) under workers;
   val Channel<Result<bool, String>> seeded = Channel<Result<bool, String>>.bounded(1);
   val Channel<bool> stop_signal = Channel<bool>.bounded(1);
   val String log_path = cfg.log_path;

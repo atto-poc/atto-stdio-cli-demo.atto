@@ -56,8 +56,8 @@ pub susp fnc main() -> int {
     return 2;
   fi
   val cfg = (take! configured).unwrap();
-  val logs = await spawn services.LogCache(cfg.window);
-  val db = await spawn services.SQLiteService(cfg.db_path);
+  val logs = await spawn services.LogCache(cfg.window) under workers;
+  val db = await spawn services.SQLiteService(cfg.db_path) under workers;
   val Channel<Result<bool, String>> seeded = Channel<Result<bool, String>>.bounded(1);
   val Channel<bool> stop_signal = Channel<bool>.bounded(1);
   val String log_path = cfg.log_path;

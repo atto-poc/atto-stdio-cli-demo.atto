@@ -6,6 +6,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 class ServiceActorSource(unittest.TestCase):
+    def test_explicit_service_and_stage_supervisors(self):
+        for name in ("actors", "tasks", "rx", "functional", "flow", "batched", "actor_pipeline"):
+            source = (ROOT / f"src/{name}.atto").read_text()
+            spawns = [line for line in source.splitlines() if re.search(r"\bspawn\s", line)]
+            self.assertEqual(len(spawns), 6 if name == "actor_pipeline" else 2, name)
+            for line in spawns:
+                if "spawn services." in line:
+                    self.assertTrue(line.endswith(" under workers;"), line)
+                else:
+                    self.assertIn("with { supervisor = workers; resources { mailbox_capacity = 1; } }", line)
+
     def test_single_receive_and_sealed_state_per_actor(self):
         source = (ROOT / "src/services.atto").read_text()
         actors = re.findall(r"(?ms)^  define pub serial actor (\w+) receives (.*?) sends .*? as\n(.*?)^  end$", source)
