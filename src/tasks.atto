@@ -8,8 +8,8 @@ import namespace stdio from std.io;
 pub suspends fnc main(): int {
   const Result<int, Error> result = trap! await run();
   return match result over
-    on Ok(code) -> code,
-    on Err(err) -> {
+    on Ok.(code) -> code,
+    on Err.(err) -> {
       stdio.err.write_line(err.message);
       return 1;
     }
@@ -18,14 +18,14 @@ pub suspends fnc main(): int {
 
 pub suspends fnc run(): int {
   const cfg = demo.config();
-  using await services.open(cfg) as scope {
-    using stdio.in.lines() as input {
+  using await services.open(cfg) as @scope {
+    using stdio.in.lines() as @input {
       loop {
         // Races input readiness against supervised follower failure.
         const next = await scope.read_or_fail(input);
         do match<void> next over
           on None -> { return 0; }
-          on Some(line) -> {
+          on Some.(line) -> {
             const event = demo.parse_event(line);
             if event.level eq cfg.level do
               // Capture Copy UUID and checked actor references, not mutable state.
@@ -41,7 +41,7 @@ pub suspends fnc run(): int {
               const user = await user_task;
               const snapshot = await log_task;
               demo.emit(demo.EnrichedEvent(
-                event = event, user = user, recent_logs = snapshot
+                :event, :user, recent_logs = snapshot
               ), cfg);
             fi
           }
