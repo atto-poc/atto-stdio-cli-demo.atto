@@ -49,7 +49,7 @@ pub suspends fnc run(): int {
          on 1 -> {
            do match<void> result.or_throw() over
              on None -> { return 0; }
-             on Some(line) -> {
+             on Some.(line) -> {
                const event = demo.parse_event(line);
                if event.level eq cfg.level do
                  const snapshot = demo.matches(recent, event.uuid);
