@@ -98,6 +98,10 @@ class Contract(unittest.TestCase):
                     self.assertIn("if action.is_err() do", source)
                     self.assertIn('stdio.err.write_line("enrichment failed");', source)
                     self.assertRegex(source, r"set outcome <- 2;\s*break;")
+                elif variant in ("actors", "tasks"):
+                    self.assertIn("if encoded.is_err() do", source)
+                    self.assertIn('stdio.err.write_line("actor enrichment failed");', source)
+                    self.assertRegex(source, r"set outcome <- 2;\s*break;")
                 else:
                     self.assertEqual(source.count("stdio.err.write_line(err.message);"), 1)
                 self.assertNotRegex(source, r"await\s+stdio\.err\.write_line")
@@ -110,13 +114,13 @@ class Contract(unittest.TestCase):
         common = (ROOT / "src" / "common.atto").read_text()
         self.assertRegex(common, r"(?m)^\s*pub fnc encode\(")
         self.assertNotIn("stdio.out", common)
-        for variant in ("select", "select-plan"):
+        for variant in ("select", "select-plan", "actors", "tasks"):
             with self.subTest(variant=variant):
                 source = (ROOT / "src" / (variant + ".atto")).read_text()
                 self.assertEqual(source.count("stdio.out.write_line(output.unwrap());"), 1)
                 self.assertIn("if output.is_some() do", source)
                 self.assertNotRegex(source, r"await\s+stdio\.out\.write_line")
-        for variant in ("actors", "tasks", "flow", "batched"):
+        for variant in ("flow", "batched"):
             with self.subTest(variant=variant):
                 source = (ROOT / "src" / (variant + ".atto")).read_text()
                 self.assertEqual(source.count("demo.emit("), 1)
@@ -168,6 +172,12 @@ class Contract(unittest.TestCase):
                     self.assertIn("set outcome <- 2;", source)
                     self.assertIn("val tail_closed = tail.close();", source)
                     self.assertIn("val db_closed = db.close();", source)
+                    self.assertIn("return outcome;", source)
+                elif variant in ("actors", "tasks"):
+                    self.assertIn("if encoded.is_err() do", source)
+                    self.assertIn("writech stop_signal, true;", source)
+                    self.assertIn("await follower_done;", source)
+                    self.assertIn("await native_services.stop_services(cache, db);", source)
                     self.assertIn("return outcome;", source)
                 else:
                     self.assertEqual(source.count("trap! await "), 1)

@@ -1,0 +1,174 @@
+import module demo from "./common.atto";
+import module hosted from "./hosted.atto";
+import namespace fs from std.fs;
+import namespace sqlite from std.db.sqlite;
+
+// Typed service messages contain only application data. The runtime owns
+// the correlation slot; a request never carries an arbitrary reply address.
+define pub module native_services as
+  pub define class AppendLog implements UnaryRequest<Result<bool, String>> as
+    pub val String line;
+  end
+
+  pub define class FindLogs implements UnaryRequest<Array<demo.LogEntry>> as
+    pub val String id;
+  end
+
+  pub define class FindUser implements UnaryRequest<Result<Option<demo.UserInfo>, String>> as
+    pub val String id;
+  end
+
+  define pub serial actor LogCache receives AppendLog | FindLogs sends Result<bool, String> | Array<demo.LogEntry> as
+    state {
+      let demo.LogWindow recent;
+    }
+
+    init(int capacity) using state.write {
+      val recent = new demo.LogWindow(capacity);
+      self.handle_state(critical-write |s| -> { set s.recent <- take! recent; });
+    }
+
+    receive(ActorMail<AppendLog | FindLogs> mail): void using state.read, state.write {
+      do match<void> mail.value over
+        is AppendLog as request -> {
+          val parsed = demo.parse_log(request.line);
+          if parsed.is_err() do
+            mail.respond_with(Err("invalid log record")).unwrap();
+          else
+            val entry = (take! parsed).unwrap();
+            val admitted = self.handle_state(critical-write |s| -> s.recent.push(take! entry));
+            mail.respond_with(take! admitted).unwrap();
+          fi
+        }
+        is FindLogs as request -> {
+          val String id = request.id;
+          val snapshot = self.handle_state(critical-read |s| -> s.recent.matches(id));
+          mail.respond_with(take! snapshot).unwrap();
+        }
+      end;
+    }
+  end
+
+  define pub serial actor SQLiteService receives FindUser sends Result<Option<demo.UserInfo>, String> as
+    state {
+      let Option<sqlite.Connection> connection = None;
+    }
+
+    init(String path) using state.write {
+      val opened = sqlite.open_readonly(path);
+      if opened.is_err() do throw! new Error("SQLite actor open failed"); fi
+      val db = (take! opened).unwrap();
+      self.handle_state(critical-write |s| -> { set s.connection <- Some(take! db); });
+    }
+
+    receive(ActorMail<FindUser> mail): void using state.write {
+      // Move the resource into the serial turn before calling the provider.
+      // No state guard, loan or raw host pointer crosses the operation.
+      val held = self.handle_state(critical-write |s| -> {
+        val current = take! s.connection;
+        set s.connection <- None;
+        return take! current;
+      });
+      if held.is_none() do
+        mail.respond_with(Err("SQLite actor connection retired")).unwrap();
+        return;
+      fi
+      val connection = (take! held).unwrap();
+      val result = hosted.find_user(borrow! mut connection, mail.value.id);
+      self.handle_state(critical-write |s| -> { set s.connection <- Some(take! connection); });
+      mail.respond_with(take! result).unwrap();
+    }
+
+    tear_down(): void using state.write {
+      val held = self.handle_state(critical-write |s| -> {
+        val current = take! s.connection;
+        set s.connection <- None;
+        return take! current;
+      });
+      if held.is_some() do
+        val connection = (take! held).unwrap();
+        connection.close().unwrap();
+      fi
+    }
+  end
+
+  // These helpers are ordinary source clients of the actor's declared
+  // receive protocol, preserving transport failure and application Result.
+  pub susp fnc append(ActorRef<LogCache> cache, String line) -> Result<bool, String> {
+    val delivered = await cache.request(new AppendLog(line));
+    if delivered.is_err() do return Err("log append request failed"); fi
+    return (take! delivered).unwrap();
+  }
+
+  pub susp fnc logs_for(ActorRef<LogCache> cache, String id) -> Result<Array<demo.LogEntry>, String> {
+    val delivered = await cache.request(new FindLogs(id));
+    if delivered.is_err() do return Err("log lookup request failed"); fi
+    return Ok((take! delivered).unwrap());
+  }
+
+  pub susp fnc user_for(ActorRef<SQLiteService> db, String id) -> Result<Option<demo.UserInfo>, String> {
+    val delivered = await db.request(new FindUser(id));
+    if delivered.is_err() do return Err("database lookup request failed"); fi
+    return (take! delivered).unwrap();
+  }
+
+  define class TailSelection as
+    pub val bool stop;
+    pub val Option<Result<Option<String>, IoError>> line;
+  end
+
+  // One scheduler task owns a real tail cursor. It waits on the append
+  // actor's completed reply before the next record, then selects between
+  // cursor readiness and an explicit graceful-stop channel. Its caller
+  // retains the task scope and joins its physical retirement.
+  pub susp fnc follow(ActorRef<LogCache> cache, String path, int window, Channel<Result<bool, String>> seeded, Channel<bool> stop_signal) -> int {
+    val opened = fs.open_text_tail(path, window);
+    if opened.is_err() do
+      writech seeded, Err("log follower open failed");
+      return 2;
+    fi
+    val tail = (take! opened).unwrap();
+    for (let int index = 0; index < tail.initial_count(); set index <- index + 1) {
+      val admitted = await append(cache, tail.initial_at(index));
+      if admitted.is_err() do
+        tail.close().unwrap();
+        writech seeded, Err("initial log append failed");
+        return 2;
+      fi
+    }
+    tail.release_initial();
+    writech seeded, Ok(true);
+    let int status = 0;
+    loop {
+      val selected = await select<TailSelection> fair over
+        when readch tail: val line -> new TailSelection(false, Some(take! line)),
+        when readch stop_signal: bool done -> new TailSelection(done, None)
+      end;
+      if selected.stop do break; fi
+      val received = (take! selected.line).unwrap();
+      if received.is_err() do set status <- 2; break; fi
+      val line = (take! received).unwrap();
+      if line.is_none() do set status <- 2; break; fi
+      val appended = await append(cache, line.unwrap());
+      if appended.is_err() do set status <- 2; break; fi
+    }
+    val closed = tail.close();
+    if closed.is_err() do return 2; fi
+    return status;
+  }
+
+  pub define class InputSelection as
+    pub val bool follower_finished;
+    pub val Option<Result<Option<String>, IoError>> line;
+    pub val int follower_status;
+  end
+
+  // Join a seed acknowledgement before accepting stdin. The independent
+  // follower remains scheduled while the root awaits actor lookups or output.
+  pub susp fnc stop_services(ActorRef<LogCache> cache, ActorRef<SQLiteService> db): void {
+    stop! cache;
+    stop! db;
+    await cache.get_done();
+    await db.get_done();
+  }
+end

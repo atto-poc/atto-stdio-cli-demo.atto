@@ -1,6 +1,6 @@
 # Atto stdio CLI demo
 
-Nine alternative Atto implementations of a Unix JSONL enrichment CLI. The select and select-plan variants are being qualified as native applications with the declared package and checked shared source. The other seven remain target-source fixtures pending their own compiler/runtime integration. See the verification matrix for executed evidence.
+Nine alternative Atto implementations of a Unix JSONL enrichment CLI. The select and select-plan variants are being qualified as native applications with the declared package and checked shared source. The actor and task variants use the new typed service source and are undergoing mailbox/task qualification. The other five remain target-source fixtures pending their own compiler/runtime integration. See the verification matrix for executed evidence.
 
 | Variant | Source | Strategy |
 |---|---|---|
@@ -14,7 +14,7 @@ Nine alternative Atto implementations of a Unix JSONL enrichment CLI. The select
 | actor pipeline | [actor_pipeline.atto](src/actor_pipeline.atto) | Typed serial actor pipe graph |
 | batched | [batched.atto](src/batched.atto) | Dense columns and bounded SQLite microbatches |
 
-Shared typed validation, bounded log window and JSON encoding: [common.atto](src/common.atto). Generic hosted source composition for the first two variants: [hosted.atto](src/hosted.atto). The [contract](docs/contract.md) records lifecycle and candidate APIs for all variants. Compiler-owned `atto.std/json_text_object` supplies strict text-object decoding from `atto-common-source`. The Atto application supplies the lookup SQL, window semantics, event filtering and output JSON; the native providers supply generic checked I/O.
+Shared typed validation, bounded log window and JSON encoding: [common.atto](src/common.atto). Generic hosted source composition for the first two variants: [hosted.atto](src/hosted.atto). The actor and task source uses [services-native.atto](src/services-native.atto) for sealed serial cache/SQLite actors, correlated typed requests and an independently scheduled tail follower. The [contract](docs/contract.md) records lifecycle and candidate APIs for all variants. Compiler-owned `atto.std/json_text_object` supplies strict text-object decoding from `atto-common-source`. The Atto application supplies the lookup SQL, window semantics, event filtering and output JSON; the native providers supply generic checked I/O.
 
 Intended usage (after compilation and host capability admission):
 

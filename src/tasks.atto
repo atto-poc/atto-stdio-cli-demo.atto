@@ -1,52 +1,103 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// TARGET SOURCE: structured parallel task joins.
-import namespace demo from +src/common;
-import namespace services from +src/services;
-import namespace stdio from std.io;
+import module demo from "./common.atto";
+import module hosted from "./hosted.atto";
+import module native_services from "./services-native.atto";
 
-pub suspends fnc main(): int {
-  const Result<int, Error> result = trap! await run();
-  return match result over
-    on Ok.(code) -> code,
-    on Err.(err) -> {
-      stdio.err.write_line(err.message);
-      return 1;
-    }
-  end;
+// Each event starts two child tasks before either result is awaited. Both
+// tasks send ordinary typed mailbox requests to independently owned services.
+susp fnc enrich(ActorRef<native_services.LogCache> cache, ActorRef<native_services.SQLiteService> db, take! demo.Event event, bool matched_only) -> Result<Option<String>, String> {
+  val String id = event.uuid;
+  val user_task = task<Result<Option<demo.UserInfo>, String>> {
+    return await native_services.user_for(db, id);
+  };
+  val log_task = task<Result<Array<demo.LogEntry>, String>> {
+    return await native_services.logs_for(cache, id);
+  };
+  val user_result = await user_task;
+  if user_result.is_err() do
+    log_task.cancel_task();
+    val retired = trap! await log_task;
+    // The scope has joined the sibling's terminal result, even if it had
+    // already completed before cancellation reached it.
+    if retired.is_err() do return Err("database lookup failed; sibling retired"); fi
+    return Err("database lookup failed");
+  fi
+  val logs_result = await log_task;
+  if logs_result.is_err() do return Err("log lookup failed"); fi
+  val logs = (take! logs_result).unwrap();
+  val user = (take! user_result).unwrap();
+  if matched_only && user.is_none() && logs.size == 0 do return Ok(None); fi
+  val encoded = demo.encode(borrow! event, take! user, borrow! logs);
+  if encoded.is_err() do return Err("output quota exceeded"); fi
+  return Ok(Some(encoded.unwrap()));
 }
 
-pub suspends fnc run(): int {
-  const cfg = demo.config();
-  using await services.open(cfg) as @scope {
-    using stdio.in.lines() as @input {
-      loop {
-        // Races input readiness against supervised follower failure.
-        const next = await scope.read_or_fail(input);
-        do match<void> next over
-          on None -> { return 0; }
-          on Some.(line) -> {
-            const event = demo.parse_event(line);
-            if event.level eq cfg.level do
-              // Capture Copy UUID and checked actor references, not mutable state.
-              const id = event.uuid;
-              const db = scope.db_ref();
-              const logs = scope.log_ref();
-              val user_task = task<Option<demo.UserInfo>> {
-                return await db.find_user(id);
-              };
-              val log_task = task<List<demo.LogEntry>> {
-                return await logs.find_all(id);
-              };
-              const user = await user_task;
-              const snapshot = await log_task;
-              demo.emit(demo.EnrichedEvent(
-                :event, :user, recent_logs = snapshot
-              ), cfg);
-            fi
-          }
-        end;
-      }
+pub susp fnc main() -> int {
+  val configured = hosted.config();
+  if configured.is_err() do
+    stdio.err.write_line("invalid command-line configuration");
+    return 2;
+  fi
+  val cfg = (take! configured).unwrap();
+  val cache = await spawn native_services.LogCache(cfg.window);
+  val db = await spawn native_services.SQLiteService(cfg.db_path);
+  val Channel<Result<bool, String>> seeded = Channel<Result<bool, String>>.bounded(1);
+  val Channel<bool> stop_signal = Channel<bool>.bounded(1);
+  val String log_path = cfg.log_path;
+  val int window = cfg.window;
+  val follower = task<int> {
+    return await native_services.follow(cache, log_path, window, seeded, stop_signal);
+  };
+  val follower_done = follower.get_ready();
+  let int outcome = 0;
+  val seed_result = readch seeded;
+  if seed_result.is_err() do
+    stdio.err.write_line("initial log admission failed");
+    set outcome <- 2;
+  else
+    loop {
+      // A follower terminal result is a separate readiness source. It is
+      // observed even if the process has no stdin data available.
+      val selected = await select<native_services.InputSelection> fair over
+        when readch stdio.in: val line -> new native_services.InputSelection(false, Some(take! line), 0),
+        when await follower_done: int status -> new native_services.InputSelection(true, None, status)
+      end;
+      if selected.follower_finished do
+        stdio.err.write_line("log follower terminated before stdin EOF");
+        await native_services.stop_services(cache, db);
+        return 2;
+      fi
+      val received = (take! selected.line).unwrap();
+      if received.is_err() do
+        stdio.err.write_line("stdin read failed");
+        set outcome <- 2;
+        break;
+      fi
+      val line = (take! received).unwrap();
+      if line.is_none() do break; fi
+      val parsed = demo.parse_event(line.unwrap());
+      if parsed.is_err() do
+        stdio.err.write_line("invalid event record");
+        set outcome <- 2;
+        break;
+      fi
+      val event = (take! parsed).unwrap();
+      if event.level != cfg.level do continue; fi
+      val encoded = await enrich(cache, db, take! event, cfg.matched_only);
+      if encoded.is_err() do
+        stdio.err.write_line("actor enrichment failed");
+        set outcome <- 2;
+        break;
+      fi
+      val output = (take! encoded).unwrap();
+      if output.is_some() do stdio.out.write_line(output.unwrap()); fi
     }
-  }
+  fi
+  writech stop_signal, true;
+  val follower_status = await follower_done;
+  if follower_status != 0 do
+    stdio.err.write_line("log follower failed during retirement");
+    set outcome <- 2;
+  fi
+  await native_services.stop_services(cache, db);
+  return outcome;
 }
