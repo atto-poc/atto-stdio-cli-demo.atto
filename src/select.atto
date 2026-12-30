@@ -44,9 +44,13 @@ pub susp fnc main() -> int {
         break;
       fi
       val next = (take! action).unwrap();
-      if next.is_none() do break; fi
+      if next.is_none() do
+        break;
+      fi
       val output = (take! next).unwrap();
-      if output.is_some() do stdio.out.write_line(output.unwrap()); fi
+      if output.is_some() do
+        stdio.out.write_line(output.unwrap());
+      fi
     }
   fi
   val tail_closed = tail.close();

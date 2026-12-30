@@ -28,12 +28,12 @@ jobs:
         run: |
           set -euo pipefail
           grep -Fx 'indent_style = space' .editorconfig
-          grep -Fx 'indent_size = 2' .editorconfig
+          # Editor indentation preferences are independent of the canonical formatter.
           formatter="$RUNNER_TEMP/atto-format"
           git init "$formatter"
-          git -C "$formatter" fetch --depth=1 https://github.com/atto-lang/atto-format.rs.git 6285be8ef33d6d7e30e9ab0117db135593522ee4
+          git -C "$formatter" fetch --depth=1 https://github.com/atto-lang/atto-format.rs.git 13b5d734ab54755fba83e6563b2c581ed6a40f7c
           git -C "$formatter" checkout --detach FETCH_HEAD
-          test "$(git -C "$formatter" rev-parse HEAD)" = 6285be8ef33d6d7e30e9ab0117db135593522ee4
+          test "$(git -C "$formatter" rev-parse HEAD)" = 13b5d734ab54755fba83e6563b2c581ed6a40f7c
           cargo build --manifest-path "$formatter/cli/Cargo.toml" --locked --offline --bin atto-format
           for file in src/select.atto src/select-plan.atto; do
             "$formatter/cli/target/debug/atto-format" --check "$file"

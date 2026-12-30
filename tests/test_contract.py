@@ -156,7 +156,7 @@ class Contract(unittest.TestCase):
         self.assertIn("hosted.on_selected(selected.index", source)
         self.assertIn("take! selected.value", source)
         self.assertIn("if action.is_err() do", source)
-        self.assertIn("if next.is_none() do break; fi", source)
+        self.assertRegex(source, r"if next\.is_none\(\) do\s+break;\s+fi")
         self.assertLess(source.index("plan.close();"), source.index("tail.close();"))
         hosted = (ROOT / "src" / "hosted.atto").read_text()
         self.assertIn("if index == 0 do return on_log(", hosted)

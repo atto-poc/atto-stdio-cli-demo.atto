@@ -5,9 +5,9 @@ Host tests use real SQLite fixtures and bounded independent transition models. T
 | Backend | select | select-plan | actors | tasks | rx | functional | flow | actor pipeline | batched |
 |---|---|---|---|---|---|---|---|---|---|
 | Java/GraalVM (read-only) | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| LLVM native | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | PARTIAL | PARTIAL | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| .NET NativeAOT | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | PARTIAL (development build) |
-| Cranelift native | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | PARTIAL | PARTIAL | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| LLVM native | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
+| .NET NativeAOT | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | NOT_EXECUTED | LOCAL_BEHAVIOR_PASS |
+| Cranelift native | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
 | Other hosted targets | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
 
 ### Actual native selected applications (2026-12-30)
@@ -20,7 +20,9 @@ Source application bytes are pinned to `cdd85d608c3d628cc64f3d02457240f9ba078baa
 | LLVM | `dc80fb807afe2ff24344e5e215da0e3a93dafd47` | `6295eb7d85ea2531be5cce78d225786af7c20eb1` |
 | .NET NativeAOT | `61c2148f55df363a3bf98857c3d278eab82c490e` | same |
 
-The LLVM guest IR ASan plus runtime ASan/UBSan hosted replays also passed at four carriers. Independent Linux replays and exact-current-head regressions are ongoing. .NET Linux [52715937159](https://github.com/daedalus-fab/atto-ci/actions/runs/52715937159) encountered an async-only host policy test substring false positive before actual CLI execution. The corrected host suite passed all 141 checks at exact compiler `92edb695d877675f01a8a773352b01337d0ce3fa` (tree `5cf445481cf2ee846920263fa758f1f9483b8d80`). That exact compiler compiled and executed select, select-plan, actors and tasks from consolidated demo `e6582547ccf1f278095b7b900cb1ff2c80eaa871`: 20/20 cases for each variant on one and four carriers (160 checks), and passed the earlier Spin application regression. A later development compiler also passed all 20 batched probes on each carrier count; exact revision and Linux execution remain pending. Actual actor/task programs have been emitted and golden-tested by the native Cranelift and LLVM lanes; exact complete hosted and quota qualification is in progress. Generic typed actor reply and structured task source fixtures independently ran at one and four carriers on each active native backend.
+The LLVM guest IR ASan plus runtime ASan/UBSan hosted replays also passed at four carriers. Independent Linux replays and exact-current-head regressions are ongoing. .NET Linux [52715937159](https://github.com/daedalus-fab/atto-ci/actions/runs/52715937159) encountered an async-only host policy test substring false positive before actual CLI execution. The corrected host suite passed all 141 checks at exact compiler `92edb695d877675f01a8a773352b01337d0ce3fa` (tree `5cf445481cf2ee846920263fa758f1f9483b8d80`). That exact compiler compiled and executed select, select-plan, actors and tasks from consolidated demo `e6582547ccf1f278095b7b900cb1ff2c80eaa871`: 20/20 cases for each variant on one and four carriers (160 checks), and passed the earlier Spin application regression. The full cross-platform replay [52720211447](https://github.com/daedalus-fab/atto-ci/actions/runs/52720211447) passed those four real variants, source fixtures, host suite and the earlier Spin application. Exact later .NET compiler `85cf7724904a77a1feec6b187d411057ddfc5a2a` (tree `ef63394da7714382cb20f3ebac004f5f203efc60`) passed eight real variants including batched, functional, Rx and Flow (320/320 checks at one/four carriers), all 141 host tests and the prior full Spin regression locally.
+
+LLVM `7dad1965d6e16effde8610d71ff65b76a0468733` and Cranelift `f498c7e15d90afc5d3cdbda75f4430532983516d` with native runtime `58f8525cd968fb3e20f1f93bfe8d79405ad65b08` independently passed actual actors and tasks (80/80 per backend). The shared recursive value ABI, stateful serial actors, correlated replies and structured tasks also have separately executed generic tests. Independent Linux [52718651986](https://github.com/daedalus-fab/atto-ci/actions/runs/52718651986) passed the exact select/select-plan compiler and application steps for both native backends, with an intermittent retained-admission failure in the LLVM Spin regression. Further exact Linux requalification is running. The nine-variant matrix remains incomplete until every actual source executes and previous-wave regressions pass. The formatter modernization changes only inline conditional layout in select and select-plan; exact formatted-source replay is still required.
 
 ### Comparative CLI performance (local observation)
 
@@ -33,7 +35,16 @@ Three rotating, sequential trials per variant/backend/carrier configuration (36/
 | select-plan | 1 | 10186 | 10298 | 11750 |
 | select-plan | 4 | 9790 | 10096 | 9905 |
 
-Local native child peak RSS was at most 5.1 MiB (small preceding Git identity subprocess set the measurement floor); .NET observed 17.5–17.6 MiB. Performance source/compiled binary receipts are tracked by the shared parity harness. The other seven variants must be executed and benchmarked before a complete CLI-demo ranking.
+Local native child peak RSS was at most 5.1 MiB (small preceding Git identity subprocess set the measurement floor); .NET observed 17.5–17.6 MiB. Performance source/compiled binary receipts are tracked by the shared parity harness. Selected actor/task workload, same 4,000 inputs and 3,000 ordered exact outputs across 36/36 trials:
+
+| Variant | Carriers | Cranelift inputs/s | LLVM inputs/s | .NET inputs/s |
+|---|---:|---:|---:|---:|
+| actors | 1 | 8083 | 7842 | 25814 |
+| actors | 4 | 7061 | 7350 | 9083 |
+| tasks | 1 | 5088 | 5133 | 28018 |
+| tasks | 4 | 4311 | 4120 | 7701 |
+
+Native child RSS at most 5.1 MiB; .NET observed 18.95–19.2 MiB. The remaining five variants must be executed and benchmarked before a complete CLI-demo ranking.
 
 ## Historical host reference models
 
