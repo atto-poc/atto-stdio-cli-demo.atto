@@ -14,20 +14,20 @@ jobs:
         include:
           - backend: llvm
             repository: atto-source.llvm
-            revision: e4740e7fe391a49140cfb8cbaf7f19141210ea25
-            tree: 303a7b9c2667053e4c31c383a6af5f6502afe561
-            runtime: 7120cab91f03cfa5e05005b4673d8de81ebc1805
-            runtime_tree: faf0f802cda5c486682948903bb7fe8330b98593
+            revision: 3f45dca85225b68654cf488c810891abc4e5b12c
+            tree: 83cda153f3e9354206a5369211087f9528605cf6
+            runtime: 3f45dca85225b68654cf488c810891abc4e5b12c
+            runtime_tree: 83cda153f3e9354206a5369211087f9528605cf6
           - backend: cranelift
             repository: atto-source.cranelift
-            revision: 9424642ac5a07f5929e280b8a230768f9f988d94
-            tree: a17134a3f6e72547912175a925a1abe98317375f
-            runtime: 7120cab91f03cfa5e05005b4673d8de81ebc1805
-            runtime_tree: faf0f802cda5c486682948903bb7fe8330b98593
+            revision: 43892dd7ce6942aa121290563706bc297796ac8f
+            tree: 92fb175802fc3cf8da5228a738cc076c8c2cf237
+            runtime: 3f45dca85225b68654cf488c810891abc4e5b12c
+            runtime_tree: 83cda153f3e9354206a5369211087f9528605cf6
           - backend: net
             repository: atto-source.net
-            revision: 4255f33dfa6b01e5473d82042c82e34d79d96c90
-            tree: 86169b145e6c8b0d8cc0b6913efd2aded5450b78
+            revision: a24afeb552068481ad14a839a15669f3bf808774
+            tree: 8d7dd9f214c88b2d6b8c0854eeafad3d10ede9a3
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     env:

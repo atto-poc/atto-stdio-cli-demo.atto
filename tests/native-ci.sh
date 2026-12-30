@@ -57,6 +57,9 @@ case "$BACKEND" in
     *) echo "Unknown backend: $BACKEND" >&2; exit 2 ;;
 esac
 
+# Restrict these flags to actual demo compilation and execution. The compiler
+# repositories' own tests also cover sources from the compatibility profile.
+export ATTO_REQUIRE_EXPLICIT_SUPERVISOR=1 ATTO_WORKERS_MAX_CHILDREN=6
 variants=(select select-plan actors tasks rx functional flow actor_pipeline batched)
 for variant in "${variants[@]}"; do
     source="$GITHUB_WORKSPACE/src/$variant.atto"
@@ -132,6 +135,8 @@ PY
         python3 -B tests/guest_hosted_probe.py -- "${command[@]}"
         python3 -B tests/guest_quota_probe.py -- "${command[@]}"
         if [[ "$variant" == actor_pipeline ]]; then
+            ATTO_WORKERS_MAX_CHILDREN=1 python3 -B tests/guest_workers_probe.py -- "${command[@]}"
+            ATTO_WORKERS_MAX_CHILDREN=5 python3 -B tests/guest_workers_probe.py -- "${command[@]}"
             python3 -B tests/guest_pipeline_failure_probe.py -- "${command[@]}"
         fi
     done
