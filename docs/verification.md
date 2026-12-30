@@ -5,9 +5,9 @@ Host tests use real SQLite fixtures and bounded independent transition models. T
 | Backend | select | select-plan | actors | tasks | rx | functional | flow | actor pipeline | batched |
 |---|---|---|---|---|---|---|---|---|---|
 | Java/GraalVM (read-only) | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
-| LLVM native | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | NOT_EXECUTED | LOCAL_BEHAVIOR_PASS |
+| LLVM native | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS |
 | .NET NativeAOT | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS |
-| Cranelift native | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | NOT_EXECUTED | LOCAL_BEHAVIOR_PASS |
+| Cranelift native | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LINUX_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS | LOCAL_BEHAVIOR_PASS |
 | Other hosted targets | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED | NOT_EXECUTED |
 
 ### Actual native selected applications (2026-12-30)
@@ -22,7 +22,7 @@ Source application bytes are pinned to `cdd85d608c3d628cc64f3d02457240f9ba078baa
 
 The LLVM guest IR ASan plus runtime ASan/UBSan hosted replays also passed at four carriers. Independent Linux replays and exact-current-head regressions are ongoing. .NET Linux [52715937159](https://github.com/daedalus-fab/atto-ci/actions/runs/52715937159) encountered an async-only host policy test substring false positive before actual CLI execution. The corrected host suite passed all 141 checks at exact compiler `92edb695d877675f01a8a773352b01337d0ce3fa` (tree `5cf445481cf2ee846920263fa758f1f9483b8d80`). That exact compiler compiled and executed select, select-plan, actors and tasks from consolidated demo `e6582547ccf1f278095b7b900cb1ff2c80eaa871`: 20/20 cases for each variant on one and four carriers (160 checks), and passed the earlier Spin application regression. The full cross-platform replay [52720211447](https://github.com/daedalus-fab/atto-ci/actions/runs/52720211447) passed those four real variants, source fixtures, host suite and the earlier Spin application. Exact later .NET compiler `85cf7724904a77a1feec6b187d411057ddfc5a2a` (tree `ef63394da7714382cb20f3ebac004f5f203efc60`) passed eight real variants including batched, functional, Rx and Flow (320/320 checks at one/four carriers), all 141 host tests and the prior full Spin regression locally.
 
-LLVM `7dad1965d6e16effde8610d71ff65b76a0468733` and Cranelift `f498c7e15d90afc5d3cdbda75f4430532983516d` with native runtime `58f8525cd968fb3e20f1f93bfe8d79405ad65b08` independently passed actual actors and tasks (80/80 per backend). The shared recursive value ABI, stateful serial actors, correlated replies and structured tasks also have separately executed generic tests. Independent Linux [52718651986](https://github.com/daedalus-fab/atto-ci/actions/runs/52718651986) passed the exact select/select-plan compiler and application steps for both native backends, with an intermittent retained-admission failure in the LLVM Spin regression. The next exact [52721380206](https://github.com/daedalus-fab/atto-ci/actions/runs/52721380206) Linux replay passed all four applications at one and four carriers via both native compilers, the native V2 runtime and sanitizer suite, and the full previous Spin wave via LLVM. Cranelift encountered the same intermittent prior Spin retained-admission failure; scheduler diagnosis remains active. Actual batched, Rx, functional and Flow independently compiled and passed 20/20 at both carrier counts via Cranelift `1cc6bec984fd3e0c2cd50e6c1c0575ca5c596e63` + native runtime `67d0d85a858601f3d6948ada05fba618bec19e95` and LLVM `a941c670841f8e55f6e91619ab6aa9ae3020cb7d`. Exact current-head complete nine-variant qualification remains ongoing for the two native lanes.
+LLVM `7dad1965d6e16effde8610d71ff65b76a0468733` and Cranelift `f498c7e15d90afc5d3cdbda75f4430532983516d` with native runtime `58f8525cd968fb3e20f1f93bfe8d79405ad65b08` independently passed actual actors and tasks (80/80 per backend). The shared recursive value ABI, stateful serial actors, correlated replies and structured tasks also have separately executed generic tests. Independent Linux [52718651986](https://github.com/daedalus-fab/atto-ci/actions/runs/52718651986) passed the exact select/select-plan compiler and application steps for both native backends, with an intermittent retained-admission failure in the LLVM Spin regression. The next exact [52721380206](https://github.com/daedalus-fab/atto-ci/actions/runs/52721380206) Linux replay passed all four applications at one and four carriers via both native compilers, the native V2 runtime and sanitizer suite, and the full previous Spin wave via LLVM. Cranelift encountered the same intermittent prior Spin retained-admission failure; scheduler diagnosis remains active. Actual batched, Rx, functional and Flow independently compiled and passed 20/20 at both carrier counts via Cranelift `1cc6bec984fd3e0c2cd50e6c1c0575ca5c596e63` + native runtime `67d0d85a858601f3d6948ada05fba618bec19e95` and LLVM `a941c670841f8e55f6e91619ab6aa9ae3020cb7d`. The final exact nine-variant local native replay passed 366/366 checks per backend with explicit one and four carrier counts (eight variants × 40 checks; actor pipeline 46 including the live failure probes). LLVM compiler/runtime `5541c2eb3e804a6443cdf82b29b1382b8ce83871` tree `537650573cbf5119ce575dc9ee2646fcfd461797`; Cranelift `13da23bbc95f5d194d016a4916d04d91b1c426bc` tree `95a164afb3480ffaf906cc3b5b9ca2064430f75a` with runtime `f150691bb518d58f4a2bfd96f7bd6d970c6b0f6f` (runtime and linker bytes identical to final LLVM 5541). Source `67b6cba280663862c74251ed38908c27f282bbe5` tree `3ed0f03905b890bcb7b877e86d92cd3142378516`. LLVM nominal tests 72/72, pipeline ASan/UBSan extra 23/23; Cranelift all targets 1563 passed, 8 ignored, strict Clippy passed, final full Spin at both carriers passed locally. Final exact Linux replay [52726765139](https://github.com/daedalus-fab/atto-ci/actions/runs/52726765139) includes all nine variants and earlier Spin. This records all 27 active compiler–variant local executions, with Linux evidence distinguished by the table.
 
 .NET `6ae22f1f83feb17f8ca2b4a98eb2283c210cfe04` tree `5a629a038199ae2cfa5d03e9ef0b7531ffc3f364` independently compiled all nine real source variants at demo `788c9c63d503fd93d8bfa4c183fe0af1b9315391`, passed 360/360 guest checks at one and four carriers, 141 host tests and full prior Spin both locally and in exact Linux [52722789134](https://github.com/daedalus-fab/atto-ci/actions/runs/52722789134). The new pipeline-specific open-stdin failure probe independently passed 3/3 on both carrier counts locally. At demo `d742b605fccfa408eec6c5cd7434c0d1693dcefb` the actual application source is unchanged, and the shared conformance `stdio-matrix.py` independently compiled and verified the actual .NET actor pipeline (46 checks at one/four carriers including the new probes). Earlier eight-variant Linux [52721415978](https://github.com/daedalus-fab/atto-ci/actions/runs/52721415978) passed all actual CLI checks but failed the concurrent request assertion in the earlier Spin suite; the exact newer replay passed and the transient issue remains under investigation. Source formatting was verified by the pinned corrected formatter and the subsequent actual nine-variant .NET source replay.
 
@@ -61,6 +61,33 @@ Native child RSS at most 5.1 MiB; .NET observed 18.95–19.2 MiB. The following 
 | batched | 41506 | 61052 |
 
 Peak RSS medians 17.6–20.1 MiB. These local observations include startup and drain; concurrent test activity remains a source of variation.
+
+### Complete comparable nine-variant benchmark (final local candidates)
+
+All 162 trials passed, three rotating trials per variant/backend/carrier, each with 4,000 input and 3,000 exact output records. Source entry bytes are identical between 788c9c63 and 67b6cba. Native compiler and runtime pins above; .NET 6ae22f1f. Tests used explicit one/four main carriers, a real read-only SQLite/log fixture, startup and drain. Same ARM64 macOS host with concurrent qualification activity; use local medians rather than isolated certification.
+
+| Variant | Carriers | Cranelift inputs/s | LLVM inputs/s | .NET inputs/s |
+|---|---:|---:|---:|---:|
+| select | 1 | 9549 | 10430 | 12126 |
+| select | 4 | 9631 | 9626 | 7574 |
+| select-plan | 1 | 9559 | 9998 | 11440 |
+| select-plan | 4 | 10014 | 10548 | 7220 |
+| actors | 1 | 8113 | 7722 | 25229 |
+| actors | 4 | 6760 | 7191 | 7570 |
+| tasks | 1 | 5049 | 4968 | 25658 |
+| tasks | 4 | 4071 | 4288 | 7721 |
+| rx | 1 | 17231 | 17536 | 29658 |
+| rx | 4 | 15437 | 15525 | 10568 |
+| functional | 1 | 17273 | 17154 | 30638 |
+| functional | 4 | 15321 | 15735 | 9444 |
+| flow | 1 | 17024 | 17211 | 26704 |
+| flow | 4 | 15336 | 15828 | 10853 |
+| actor_pipeline | 1 | 15641 | 16250 | 20078 |
+| actor_pipeline | 4 | 15069 | 15644 | 5435 |
+| batched | 1 | 15307 | 15725 | 40920 |
+| batched | 4 | 14877 | 14957 | 61875 |
+
+.NET leads all nine one-carrier variants and the fastest measured configuration, batched at four carriers. LLVM leads several four-carrier stream variants. Cranelift and LLVM have much smaller observed child RSS upper bounds (about 5.1 MiB compared with roughly 18–20 MiB for .NET). Raw per-trial receipts and the benchmark harness record exact identities; Java remains read-only.
 
 ## Historical host reference models
 
