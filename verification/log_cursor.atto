@@ -1,0 +1,28 @@
+// Merge two ordered log sources. On a timestamp tie the first source wins.
+// Selecting a view keeps the pending record in its original cursor.
+define class LogCursor as
+  pub val int timestamp;
+  pub val int sequence;
+end
+
+fnc next_record<lt! entry>(
+  bool left_first,
+  Borrow<LogCursor, lt=entry> left,
+  Borrow<LogCursor, lt=entry> right
+) -> Borrow<LogCursor, lt=entry> {
+  if left_first do return left; fi
+  return right;
+}
+
+pub fnc main() -> int {
+  val file = new LogCursor(300, 19);
+  val stream = new LogCursor(200, 7);
+  val replay = new LogCursor(300, 22);
+  val bool earlier = file.timestamp <= stream.timestamp;
+  val bool tied = file.timestamp <= replay.timestamp;
+  val first_id = next_record(earlier, file, stream).sequence;
+  val second_id = next_record(tied, file, replay).sequence;
+  if first_id neq stream.sequence do return 1; fi
+  if second_id neq file.sequence do return 2; fi
+  return second_id - first_id;
+}
