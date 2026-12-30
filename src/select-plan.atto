@@ -27,7 +27,7 @@ pub susp fnc main() -> int {
   val tail = (take! followed).unwrap();
   val recent = new demo.LogWindow(cfg.window);
   let int outcome = 0;
-  val seeded = hosted.seed(borrow! mut recent, borrow! tail);
+  val seeded = hosted.seed(borrow! recent, tail);
   tail.release_initial();
   if seeded.is_err() do
     stdio.err.write_line("initial log admission failed");
@@ -36,7 +36,7 @@ pub susp fnc main() -> int {
     val plan = SelectPlan.from_list([SelectCase.read(tail), SelectCase.read(stdio.in)]);
     loop {
       val SelectResult selected = await select fair from plan;
-      val action = hosted.on_selected(selected.index, borrow! cfg, borrow! mut recent, borrow! mut db, take! selected.value);
+      val action = hosted.on_selected(selected.index, cfg, borrow! recent, borrow! db, take! selected.value);
       if action.is_err() do
         stdio.err.write_line("enrichment failed");
         set outcome <- 2;

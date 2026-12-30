@@ -14,18 +14,18 @@ jobs:
         include:
           - backend: llvm
             repository: atto-source.llvm
-            revision: b32e650b58c84bc59cdf9a55a3560f6d56b81c0a
-            tree: 79dc5e99920b81d3f1b4586eb95c00cd7803f84d
+            revision: b1602db1cf15a772323ac8f00bdc22a199f22638
+            tree: 190afa3be5864a82e8503d186e8571daea9697a2
           - backend: cranelift
             repository: atto-source.cranelift
-            revision: c2970facb4bb3cece22f3c8db94fc2800a66258f
-            tree: 4ba2c34414e54aadaccc52c45c563d293e9e6706
+            revision: 9ed426325d631c81312a8ef9a0a0e0e3fd79194e
+            tree: 3537cfad1ade4f17cc1851696e8e4bbc52cbb31d
             runtime: 7120cab91f03cfa5e05005b4673d8de81ebc1805
             runtime_tree: faf0f802cda5c486682948903bb7fe8330b98593
           - backend: net
             repository: atto-source.net
-            revision: 70694d02d49e6f4b694721f4e68d2190558fa022
-            tree: ebc580ca97f6d18dc3c5a9dcc37ef87567b2ae33
+            revision: 0a8b8bc603f45a5141bdbdd072010800ea57b41b
+            tree: b75352b10aead64342d96a45d2a0a780051d4b33
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     env:

@@ -13,7 +13,7 @@ define pub module hosted as
       args.add(process.arg(index));
       set index <- index + 1;
     done
-    return demo.config_from_args(borrow! args);
+    return demo.config_from_args(args);
   }
 
   pub fnc seed(borrow! mut demo.LogWindow recent, borrow! fs.TextTail tail) -> Result<bool, String> {
@@ -47,7 +47,7 @@ define pub module hosted as
     val prepared = db.prepare("SELECT uuid, name, email FROM users WHERE uuid = ?1");
     if prepared.is_err() do return Err("SQLite statement preparation failed"); fi
     val statement = (take! prepared).unwrap();
-    val result = read_user_row(borrow! mut statement, id);
+    val result = read_user_row(borrow! statement, id);
     val closed = statement.close();
     if closed.is_err() do return Err("SQLite statement retirement failed"); fi
     return take! result;
@@ -76,19 +76,19 @@ define pub module hosted as
     if parsed.is_err() do return Err("invalid event record"); fi
     val event = (take! parsed).unwrap();
     if event.level != cfg.level do return Ok(Some(None)); fi
-    val logs = recent.matches(event.uuid);
-    val found = find_user(borrow! mut db, event.uuid);
+    val logs = recent.entries_for(event.uuid);
+    val found = find_user(borrow! db, event.uuid);
     if found.is_err() do return Err("SQLite enrichment failed"); fi
     val user = (take! found).unwrap();
     if cfg.matched_only && user.is_none() && logs.size == 0 do return Ok(Some(None)); fi
-    val encoded = demo.encode(borrow! event, take! user, borrow! logs);
+    val encoded = demo.encode(event, take! user, logs);
     if encoded.is_err() do return Err("enrichment output quota exceeded"); fi
     return Ok(Some(Some(encoded.unwrap())));
   }
 
   pub fnc on_selected(int index, borrow! demo.Config cfg, borrow! mut demo.LogWindow recent, borrow! mut sqlite.Connection db, take! Result<Option<String>, IoError> value) -> Result<Option<Option<String>>, String> {
-    if index == 0 do return on_log(borrow! mut recent, take! value); fi
-    if index == 1 do return on_input(borrow! cfg, borrow! recent, borrow! mut db, take! value); fi
+    if index == 0 do return on_log(borrow! recent, take! value); fi
+    if index == 1 do return on_input(cfg, recent, borrow! db, take! value); fi
     return Err("invalid select plan ordinal");
   }
 end

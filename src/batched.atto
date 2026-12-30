@@ -38,10 +38,10 @@ susp fnc run(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> 
       val groups = (take! logs_result).unwrap();
       for (let int index = 0; index < columns.size(); set index <- index + 1) {
         val event = columns.event_at(index);
-        val user = batch_data.user_at(borrow! users, event.uuid);
-        val recent = batch_data.logs_at(borrow! groups, event.uuid);
+        val user = batch_data.user_at(users, event.uuid);
+        val recent = batch_data.logs_at(groups, event.uuid);
         if !matched_only || user.is_some() || recent.size > 0 do
-          val encoded = demo.encode(borrow! event, take! user, borrow! recent);
+          val encoded = demo.encode(event, take! user, recent);
           if encoded.is_err() do return 2; fi
           stdio.out.write_line(encoded.unwrap());
         fi

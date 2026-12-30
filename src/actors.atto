@@ -11,7 +11,7 @@ susp fnc enrich(ActorRef<services.LogCache> cache, ActorRef<services.SQLiteServi
   val logs = (take! logs_result).unwrap();
   val user = (take! user_result).unwrap();
   if matched_only && user.is_none() && logs.size == 0 do return Ok(None); fi
-  val encoded = demo.encode(borrow! event, take! user, borrow! logs);
+  val encoded = demo.encode(event, take! user, logs);
   if encoded.is_err() do return Err("output quota exceeded"); fi
   return Ok(Some(encoded.unwrap()));
 }
