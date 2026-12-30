@@ -24,7 +24,7 @@ pub suspends fnc run(): int {
     using stdio.in.lines() as @input {
       val source = flow.Flow.from_stream(input, capacity = 1, max_bytes = 65536);
 
-      using source.subscribe() as sub {
+      using source.subscribe() as @sub {
         loop {
           // Exactly one credit; next_or_fail propagates ERROR/CANCELLED.
           sub.request(1);
@@ -32,7 +32,7 @@ pub suspends fnc run(): int {
 
           do match<void> next over
             on None -> { return 0; }
-            on Some(line) -> {
+            on Some.(-> line) -> {
               const event = demo.parse_event(line);
               if event.level eq cfg.level do
                 const row = await support.join_event(
