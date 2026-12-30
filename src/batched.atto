@@ -1,75 +1,117 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// V8 TARGET SOURCE: bounded data-oriented microbatch; candidate host interfaces.
-import namespace stdio from std.io;
-import namespace sqlite from std.db.sqlite;
-import namespace collections from std.collections;
-import namespace stream from std.stream;
-import namespace demo from +src/common;
-import namespace services from +src/services;
+import module demo from "./common.atto";
+import module hosted from "./hosted.atto";
+import module services from "./services.atto";
+import module support from "./pipeline_support.atto";
+import module batch_data from "./batch_data.atto";
 
-define struct EventColumns as
-  Array<UUID> ids;
-  Array<string> levels;
-  Array<string> messages;
-end
-
-pub suspends fnc main(): int {
-  const Result<int, Error> result = trap! await run();
-  return match result over
-    on Ok.(-> code) -> code,
-    on Err.(-> err) -> {
-      stdio.err.write_line(err.message);
-      return 1;
+// Wait for one line, then consume only immediately admitted additional
+// records. With a 64 KiB line cap, 32 elements also bound raw input to 2 MiB.
+// Dense columns preserve input order and duplicate UUID occurrences.
+susp fnc run(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db, String level, bool matched_only) -> int {
+  loop {
+    val first = readch stdio.in;
+    if first.is_err() do return 2; fi
+    val first_line = (take! first).unwrap();
+    if first_line.is_none() do return 0; fi
+    val columns = new batch_data.EventColumns();
+    val admitted = columns.append(first_line.unwrap(), level);
+    if admitted.is_err() do return 2; fi
+    let bool eof = false;
+    for (let int index = 1; index < 32; set index <- index + 1) {
+      val ready = try readch stdio.in;
+      if ready.is_none() do break; fi
+      val received = (take! ready).unwrap();
+      if received.is_err() do return 2; fi
+      val line = (take! received).unwrap();
+      if line.is_none() do set eof <- true; break; fi
+      val next = columns.append(line.unwrap(), level);
+      if next.is_err() do return 2; fi
     }
-  end;
+    if columns.size() > 0 do
+      // The SQL actor prepares one IN query from the distinct key count.
+      // The log actor builds one grouped snapshot under a single read guard.
+      val users_result = await services.users_for(db, columns.unique_ids());
+      if users_result.is_err() do return 2; fi
+      val logs_result = await services.grouped_logs(logs, columns.unique_ids());
+      if logs_result.is_err() do return 2; fi
+      val users = (take! users_result).unwrap();
+      val groups = (take! logs_result).unwrap();
+      for (let int index = 0; index < columns.size(); set index <- index + 1) {
+        val event = columns.event_at(index);
+        val user = batch_data.user_at(borrow! users, event.uuid);
+        val recent = batch_data.logs_at(borrow! groups, event.uuid);
+        if !matched_only || user.is_some() || recent.size > 0 do
+          val encoded = demo.encode(borrow! event, take! user, borrow! recent);
+          if encoded.is_err() do return 2; fi
+          stdio.out.write_line(encoded.unwrap());
+        fi
+      }
+    fi
+    if eof do return 0; fi
+  }
 }
 
-pub suspends fnc run(): int {
-  const cfg = demo.config();
-  using await services.open(cfg) as @scope {
-    using stdio.in.lines() as @input {
-      loop {
-        // Wait for first line only, then collect already-ready lines.
-        // Never block on a full batch; EOF flushes the partial batch.
-        const next = await scope.read_batch_or_fail(
-          input, max_items = 32, max_bytes = 2097152
-        );
+// Own the work task in this ordinary suspending lexical scope. The caller
+// retains the service actors; a cancelled child is physically joined before
+// this helper returns. The losing follower result right is returned intact.
+susp fnc run_scoped(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db, String level, bool matched_only, take! Future<int> follower_done) -> support.PipelineOutcome {
+  val work = task<int> {
+    val result = trap! await run(logs, db, level, matched_only);
+    if result.is_err() do return 2; fi
+    return result.unwrap();
+  };
+  val work_done = work.get_ready();
+  val selected = await select<support.PipelineStatus> fair over
+    when await work_done: int code -> new support.PipelineStatus(false, code),
+    when await follower_done: int code -> new support.PipelineStatus(true, code)
+  end;
+  if selected.follower_finished do
+    work.cancel_task();
+    return new support.PipelineOutcome(2, None);
+  fi
+  return new support.PipelineOutcome(selected.code, Some(take! follower_done));
+}
 
-        do match<void> next over
-          on None -> { return 0; }
-          on Some(lines) -> {
-            // Dense bounded columns; no per-record task.
-            const columns = stream.decode_columns<EventColumns>(
-              lines, schema = demo.Event, level = cfg.level
-            );
-
-            if !columns.ids.is_empty() do
-              // Query DISTINCT keys in one prepared IN statement.
-              // Candidate adapter builds only placeholder syntax,
-              // binds UUID values, validates and caps returned rows.
-              const unique = collections.distinct(columns.ids);
-              const users = await scope.db.find_users(unique, max_keys = 32);
-
-              // Snapshot one admitted log window for this batch;
-              // owned grouped results charged against graph byte quota.
-              const logs = await scope.logs.find_grouped(unique);
-
-              for i in 0..columns.ids.length do
-                const id = columns.ids[i];
-                const event = demo.Event(
-                  uuid = id, level = columns.levels[i],
-                  message = columns.messages[i]
-                );
-                demo.emit(demo.EnrichedEvent(
-                  event = event, user = users.get(id),
-                  recent_logs = logs.get_or_empty(id)
-                ), cfg);
-              done
-            fi
-          }
-        end;
-      }
-    }
-  }
+pub susp fnc main() -> int {
+  val configured = hosted.config();
+  if configured.is_err() do
+    stdio.err.write_line("invalid command-line configuration");
+    return 2;
+  fi
+  val cfg = (take! configured).unwrap();
+  val logs = await spawn services.LogCache(cfg.window);
+  val db = await spawn services.SQLiteService(cfg.db_path);
+  val Channel<Result<bool, String>> seeded = Channel<Result<bool, String>>.bounded(1);
+  val Channel<bool> stop_signal = Channel<bool>.bounded(1);
+  val String log_path = cfg.log_path;
+  val int window = cfg.window;
+  val String level = cfg.level;
+  val bool matched_only = cfg.matched_only;
+  val follower = task<int> {
+    return await services.follow(logs, log_path, window, seeded, stop_signal);
+  };
+  val follower_done = follower.get_ready();
+  val seed_result = readch seeded;
+  if seed_result.is_err() do
+    writech stop_signal, true;
+    val stopped = await follower_done;
+    await services.stop_services(logs, db);
+    stdio.err.write_line("initial log admission failed");
+    return 2;
+  fi
+  val result = await run_scoped(logs, db, level, matched_only, take! follower_done);
+  let int outcome = result.code;
+  val remaining = take! result.remaining_follower;
+  if remaining.is_none() do
+    await services.stop_services(logs, db);
+    stdio.err.write_line("log follower terminated before pipeline completion");
+    return 2;
+  fi
+  val pending_follower = (take! remaining).unwrap();
+  writech stop_signal, true;
+  val follower_status = await pending_follower;
+  if follower_status != 0 do set outcome <- 2; fi
+  await services.stop_services(logs, db);
+  if outcome != 0 do stdio.err.write_line("enrichment pipeline failed"); fi
+  return outcome;
 }

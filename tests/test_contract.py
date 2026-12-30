@@ -103,10 +103,12 @@ class Contract(unittest.TestCase):
                     self.assertIn('stdio.err.write_line("actor enrichment failed");', source)
                     self.assertRegex(source, r"set outcome <- 2;\s*break;")
                 else:
-                    self.assertEqual(source.count("stdio.err.write_line(err.message);"), 1)
+                    self.assertIn("trap! await run(logs, db, level, matched_only)", source)
+                    self.assertIn("val result = await run_scoped(logs, db, level, matched_only, take! follower_done);", source)
+                    self.assertIn('stdio.err.write_line("enrichment pipeline failed");', source)
                 self.assertNotRegex(source, r"await\s+stdio\.err\.write_line")
         source = (ROOT / "src" / "functional.atto").read_text()
-        self.assertIn("await scope.run_or_fail(stream.write_lines(output, stdio.out));", source)
+        self.assertIn("await stream.write_lines(output, stdio.out);", source)
 
 
     def test_buffered_stdout_and_explicit_pipeline_completion(self):
@@ -123,12 +125,12 @@ class Contract(unittest.TestCase):
         for variant in ("flow", "batched"):
             with self.subTest(variant=variant):
                 source = (ROOT / "src" / (variant + ".atto")).read_text()
-                self.assertEqual(source.count("demo.emit("), 1)
-                self.assertNotRegex(source, r"await\s+demo\.emit")
+                self.assertEqual(source.count("stdio.out.write_line("), 1)
+                self.assertNotRegex(source, r"await\s+stdio\.out\.write_line")
         for variant, barrier in (
-            ("functional", "await scope.run_or_fail(stream.write_lines("),
-            ("rx", "await scope.run_or_fail(enriched.write_to("),
-            ("actor_pipeline", "await scope.run_or_fail(connection.get_done());"),
+            ("functional", "await stream.write_lines("),
+            ("rx", "await output.write_to("),
+            ("actor_pipeline", "await graph.get_done();"),
         ):
             with self.subTest(variant=variant):
                 self.assertIn(barrier, (ROOT / "src" / (variant + ".atto")).read_text())
@@ -177,12 +179,17 @@ class Contract(unittest.TestCase):
                     self.assertIn("if encoded.is_err() do", source)
                     self.assertIn("writech stop_signal, true;", source)
                     self.assertIn("await follower_done;", source)
-                    self.assertIn("await native_services.stop_services(cache, db);", source)
+                    self.assertIn("await services.stop_services(cache, db);", source)
                     self.assertIn("return outcome;", source)
                 else:
                     self.assertEqual(source.count("trap! await "), 1)
-                    self.assertLess(source.index("trap! await "), source.index("stdio.err.write_line(err.message);"))
-                    self.assertRegex(source, r"on Err\.?\((-> ?)?err\) -> \{\s*stdio.err.write_line\(err.message\);\s*return 1;")
+                    self.assertIn("if result.is_err() do return 2; fi", source)
+                    self.assertIn("val result = await run_scoped(logs, db, level, matched_only, take! follower_done);", source)
+                    self.assertIn("when await follower_done", source)
+                    self.assertIn("work.cancel_task();", source)
+                    self.assertIn("Some(take! follower_done)", source)
+                    self.assertNotIn("trap! await work_done", source)
+                    self.assertIn("await services.stop_services(logs, db);", source)
 
     def test_golden(self):
         expected = [json.loads(x) for x in self.fixture("expected.jsonl")]

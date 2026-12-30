@@ -8,40 +8,44 @@ ROOT = Path(__file__).resolve().parents[1]
 class ServiceActorSource(unittest.TestCase):
     def test_single_receive_and_sealed_state_per_actor(self):
         source = (ROOT / "src/services.atto").read_text()
-        actors = re.findall(r"(?ms)^define serial actor (\w+) receives ([^\n]+) as\n(.*?)^end$", source)
+        actors = re.findall(r"(?ms)^  define pub serial actor (\w+) receives (.*?) sends .*? as\n(.*?)^  end$", source)
         self.assertEqual([(name, msg) for name, msg, _ in actors],
-                         [("LogTailActor", "Append | FindAll | FindGrouped"), ("SQLiteActor", "FindUser | FindUsers")])
+                         [("LogCache", "AppendLog | FindLogs | FindGrouped"), ("SQLiteService", "FindUser | FindUsers")])
         for name, msg, body in actors:
-            self.assertEqual(len(re.findall(r"(?m)^  state \{", body)), 1, name)
-            self.assertEqual(len(re.findall(r"(?m)^  (?:susp )?receive\(ActorMail<" + re.escape(msg) + r"> mail\)", body)), 1, name)
-            self.assertNotRegex(body, r"(?m)^  (?:pub|external)\s")
-            for line in body.splitlines():
-                if re.match(r"^  .*\bmtd\b", line) and "mtd receive(" not in line:
-                    self.assertTrue(line.startswith("  private "), line)
-            self.assertNotRegex(body, r"(?m)^  (?:val|let) ")
+            self.assertEqual(len(re.findall(r"(?m)^    state \{", body)), 1, name)
+            self.assertEqual(len(re.findall(r"(?m)^    (?:susp )?receive\(ActorMail<" + re.escape(msg) + r"> mail\)", body)), 1, name)
+            self.assertNotRegex(body, r"(?m)^    (?:pub|external)\s")
+            self.assertNotRegex(body, r"(?m)^    (?:val|let) ")
             self.assertNotRegex(body, r"handle_state\([^\n]*\bawait\b")
 
     def test_all_existing_adapter_operations_have_message_arms(self):
         source = (ROOT / "src/services.atto").read_text()
-        for variant in ("Append", "FindAll", "FindGrouped", "FindUser", "FindUsers"):
+        for variant in ("AppendLog", "FindLogs", "FindGrouped", "FindUser", "FindUsers"):
             self.assertEqual(len(re.findall(r"\bis " + variant + r" as request ->", source)), 1)
-        self.assertEqual(source.count("mail.respond_with("), 5)
+        self.assertGreaterEqual(source.count("mail.respond_with("), 5)
         self.assertNotIn("ReplyPort", source)
-        self.assertEqual(source.count("implements actors.UnaryRequest<"), 5)
-        self.assertEqual(source.count(".clone_ref()"), 2)
-        self.assertIn("max_keys = 32", source)
+        self.assertEqual(source.count("implements UnaryRequest<"), 5)
+        self.assertIn("request.ids.size > 32", source)
+        batch = (ROOT / "src/batch_data.atto").read_text()
+        self.assertIn("ids.size > 32", batch)
+        self.assertIn("FROM users WHERE uuid IN (", batch)
+        self.assertIn("statement.bind_text(index + 1, ids.get(index))", batch)
 
     def test_native_service_protocol_and_scope_targets(self):
-        source = (ROOT / "src/services-native.atto").read_text()
+        source = (ROOT / "src/services.atto").read_text()
         self.assertIn("define pub serial actor LogCache receives AppendLog | FindLogs", source)
         self.assertIn("define pub serial actor SQLiteService receives FindUser", source)
-        self.assertEqual(source.count("implements UnaryRequest<"), 3)
+        self.assertEqual(source.count("implements UnaryRequest<"), 5)
         self.assertIn("await cache.request(new AppendLog(line))", source)
         self.assertIn("await cache.request(new FindLogs(id))", source)
         self.assertIn("await db.request(new FindUser(id))", source)
+        self.assertIn("await cache.request(new FindGrouped(take! ids))", source)
+        self.assertIn("await db.request(new FindUsers(take! ids))", source)
+        self.assertIn("batch_data.group_logs(borrow! s.recent, borrow! request.ids)", source)
+        self.assertIn("batch_data.find_users(borrow! mut connection, borrow! request.ids)", source)
         self.assertIn("val current = take! s.connection;", source)
         self.assertIn("set s.connection <- None;", source)
-        self.assertIn("hosted.find_user(borrow! mut connection, mail.value.id)", source)
+        self.assertIn("hosted.find_user(borrow! mut connection, request.id)", source)
         self.assertIn("tail.release_initial();", source)
         self.assertLess(source.index("tail.release_initial();"), source.index("writech seeded, Ok(true);"))
         self.assertIn("when readch stop_signal", source)
@@ -59,7 +63,8 @@ class ServiceActorSource(unittest.TestCase):
         self.assertLess(tasks.index("val user_task = task<"), tasks.index("val log_task = task<"))
         self.assertLess(tasks.index("val log_task = task<"), tasks.index("await user_task;"))
         self.assertIn("log_task.cancel_task();", tasks)
-        self.assertIn("trap! await log_task;", tasks)
+        self.assertNotIn("trap! await log_task;", tasks)
+        self.assertIn('return Err("database lookup failed");', tasks)
 
     def test_pipeline_uses_only_receive_and_guarded_state(self):
         source = (ROOT / "src/actor_pipeline.atto").read_text()

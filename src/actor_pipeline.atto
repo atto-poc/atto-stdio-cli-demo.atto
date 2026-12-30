@@ -1,99 +1,161 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// V7 TARGET SOURCE: explicit typed actor pipe, one serial worker per stage.
-// Candidate await emit, constructor and scoped PipeHandle interfaces.
-import namespace stdio from std.io;
-import namespace actors from std.actors;
-import namespace demo from +src/common;
-import namespace services from +src/services;
-import namespace support from +src/pipeline_support;
+import module demo from "./common.atto";
+import module hosted from "./hosted.atto";
+import module services from "./services.atto";
+import module support from "./pipeline_support.atto";
 
-define serial actor JsonDecoder receives string emits demo.Event as
-  receive(ActorMail<string> mail) -> void {
-    await emit(demo.parse_event(mail.value));
+// Four distinct serial stages. Each edge carries its declared owned type;
+// ordinary unary replies and continuous emits remain separate protocols.
+define serial actor JsonDecoder receives String emits demo.Event as
+  susp receive(ActorMail<String> mail): void {
+    await emit(support.decode_event(mail.value));
   }
 end
 
 define serial actor EventFilter receives demo.Event emits demo.Event as
   state {
-    let string level;
+    let String level;
   }
 
-  init(string level) using state.write {
-    self.handle_state(critical-write |s| -> { s.level = take! level; });
+  init(String level) using state.write {
+    self.handle_state(critical-write |s| -> { set s.level <- level; });
   }
 
-  receive(ActorMail<demo.Event> mail) -> void using state.read {
-    const accepted = self.handle_state(critical-read |s| -> mail.value.level eq s.level);
-    if accepted do
-      await emit(take! mail.value);
-    fi
+  susp receive(ActorMail<demo.Event> mail): void using state.read {
+    val accepted = self.handle_state(critical-read |s| -> mail.value.level eq s.level);
+    if accepted do await emit(take! mail.value); fi
   }
 end
 
-define serial actor UUIDEnricher receives demo.Event emits demo.EnrichedEvent as
+define serial actor UUIDEnricher receives demo.Event emits support.EnrichedEvent as
   state {
-    let actors.LogQueryRef logs;
-    let actors.UserQueryRef db;
+    let ActorRef<services.LogCache> logs;
+    let ActorRef<services.SQLiteService> db;
     let bool matched_only;
   }
 
-  init(actors.LogQueryRef logs, actors.UserQueryRef db, bool matched_only) using state.write {
+  init(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db, bool matched_only) using state.write {
     self.handle_state(critical-write |s| -> {
-      set s.logs <- take! logs;
-      set s.db <- take! db;
+      set s.logs <- logs;
+      set s.db <- db;
       set s.matched_only <- matched_only;
     });
   }
 
-  receive(ActorMail<demo.Event> mail) -> void using state.read {
-    // Acquire owned, checked query capabilities under a short read guard.
-    // clone_ref is a proposed capability operation, not a raw state borrow.
-    const refs = self.handle_state(critical-read |s| -> actors.EnrichmentQueryRefs(
-      logs = s.logs.clone_ref(), db = s.db.clone_ref(), matched_only = s.matched_only
-    ));
-    const row = await support.join_event(take! mail.value, refs.logs, refs.db);
-    if !refs.matched_only or row.user.is_some() or !row.recent_logs.is_empty() do
-      await emit(take! row);
-    fi
+  susp receive(ActorMail<demo.Event> mail): void using state.read {
+    // Checked local ActorRefs are independently usable capabilities. The
+    // short state guard is gone before either request can suspend.
+    val refs = self.handle_state(critical-read |s| -> new support.QueryRefs(s.logs, s.db, s.matched_only));
+    val row = await support.join_event(take! mail.value, refs.logs, refs.db);
+    if support.keep(borrow! row, refs.matched_only) do await emit(take! row); fi
   }
 end
 
-define serial actor JsonEncoder receives demo.EnrichedEvent emits string as
-  receive(ActorMail<demo.EnrichedEvent> mail) -> void {
-    await emit(support.encode_line(mail.value));
+define serial actor JsonEncoder receives support.EnrichedEvent emits String as
+  susp receive(ActorMail<support.EnrichedEvent> mail): void {
+    await emit(support.encode_line(take! mail.value) + "\n");
   }
 end
 
-pub suspends fnc main(): int {
-  const Result<int, Error> result = trap! await run();
-  return match result over
-    on Ok(code) -> code,
-    on Err(err) -> {
-      stdio.err.write_line(err.message);
-      return 1;
-    }
-  end;
+susp fnc stop_stages(ActorRef<JsonDecoder> decoder, ActorRef<EventFilter> filter, ActorRef<UUIDEnricher> enricher, ActorRef<JsonEncoder> encoder): void {
+  stop! decoder;
+  stop! filter;
+  stop! enricher;
+  stop! encoder;
+  await decoder.get_done();
+  await filter.get_done();
+  await enricher.get_done();
+  await encoder.get_done();
 }
 
-pub suspends fnc run(): int {
-  const cfg = demo.config();
-  using await services.open(cfg) as scope {
-    using stdio.in.lines() as input {
-      // Pipe scope owns stages, reserves bounded per-edge capacity,
-      // and supervises failed construction/teardown. No raw channel aliases.
-      using actors.pipe_scope(capacity = 1, max_line_bytes = 65536,
-        max_graph_bytes = 67108864) as graph {
-        val connection = input
-          pipe spawn JsonDecoder()
-          pipe spawn EventFilter(cfg.level)
-          pipe spawn UUIDEnricher(scope.log_ref(), scope.db_ref(), cfg.matched_only)
-          pipe spawn JsonEncoder()
-          pipe stdio.out.lines_sink();
-
-        await scope.run_or_fail(connection.get_done());
-      }
-    }
-  }
+susp fnc run(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db, String level, bool matched_only) -> int {
+  val decoder = spawn JsonDecoder() with { resources { mailbox_capacity = 1; } };
+  val filter = spawn EventFilter(level) with { resources { mailbox_capacity = 1; } };
+  val enricher = spawn UUIDEnricher(logs, db, matched_only) with { resources { mailbox_capacity = 1; } };
+  val encoder = spawn JsonEncoder() with { resources { mailbox_capacity = 1; } };
+  // The graph must reserve bounded credits and commit every edge before
+  // stdin demand is released. Connecting STARTING actors is legal; DATA
+  // is fenced until each becomes READY.
+  val setup = stdio.in.stream()
+    pipe decoder
+    pipe Stream.buffered<demo.Event>(1)
+    pipe filter
+    pipe Stream.buffered<demo.Event>(1)
+    pipe enricher
+    pipe Stream.buffered<support.EnrichedEvent>(1)
+    pipe encoder
+    pipe stdio.out;
+  if setup.is_err() do
+    await stop_stages(decoder, filter, enricher, encoder);
+    return 2;
+  fi
+  val graph = (take! setup).unwrap();
+  val done = await graph.get_done();
+  await stop_stages(decoder, filter, enricher, encoder);
+  if done.is_err() do return 2; fi
   return 0;
+}
+
+// Own the work task in this ordinary suspending lexical scope. The caller
+// retains the service actors; a cancelled child is physically joined before
+// this helper returns. The losing follower result right is returned intact.
+susp fnc run_scoped(ActorRef<services.LogCache> logs, ActorRef<services.SQLiteService> db, String level, bool matched_only, take! Future<int> follower_done) -> support.PipelineOutcome {
+  val work = task<int> {
+    val result = trap! await run(logs, db, level, matched_only);
+    if result.is_err() do return 2; fi
+    return result.unwrap();
+  };
+  val work_done = work.get_ready();
+  val selected = await select<support.PipelineStatus> fair over
+    when await work_done: int code -> new support.PipelineStatus(false, code),
+    when await follower_done: int code -> new support.PipelineStatus(true, code)
+  end;
+  if selected.follower_finished do
+    work.cancel_task();
+    return new support.PipelineOutcome(2, None);
+  fi
+  return new support.PipelineOutcome(selected.code, Some(take! follower_done));
+}
+
+pub susp fnc main() -> int {
+  val configured = hosted.config();
+  if configured.is_err() do
+    stdio.err.write_line("invalid command-line configuration");
+    return 2;
+  fi
+  val cfg = (take! configured).unwrap();
+  val logs = await spawn services.LogCache(cfg.window);
+  val db = await spawn services.SQLiteService(cfg.db_path);
+  val Channel<Result<bool, String>> seeded = Channel<Result<bool, String>>.bounded(1);
+  val Channel<bool> stop_signal = Channel<bool>.bounded(1);
+  val String log_path = cfg.log_path;
+  val int window = cfg.window;
+  val String level = cfg.level;
+  val bool matched_only = cfg.matched_only;
+  val follower = task<int> {
+    return await services.follow(logs, log_path, window, seeded, stop_signal);
+  };
+  val follower_done = follower.get_ready();
+  val seed_result = readch seeded;
+  if seed_result.is_err() do
+    writech stop_signal, true;
+    val stopped = await follower_done;
+    await services.stop_services(logs, db);
+    stdio.err.write_line("initial log admission failed");
+    return 2;
+  fi
+  val result = await run_scoped(logs, db, level, matched_only, take! follower_done);
+  let int outcome = result.code;
+  val remaining = take! result.remaining_follower;
+  if remaining.is_none() do
+    await services.stop_services(logs, db);
+    stdio.err.write_line("log follower terminated before pipeline completion");
+    return 2;
+  fi
+  val pending_follower = (take! remaining).unwrap();
+  writech stop_signal, true;
+  val follower_status = await pending_follower;
+  if follower_status != 0 do set outcome <- 2; fi
+  await services.stop_services(logs, db);
+  if outcome != 0 do stdio.err.write_line("enrichment pipeline failed"); fi
+  return outcome;
 }

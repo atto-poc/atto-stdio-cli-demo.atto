@@ -1,24 +1,22 @@
 import module demo from "./common.atto";
 import module hosted from "./hosted.atto";
-import module native_services from "./services-native.atto";
+import module services from "./services.atto";
 
 // Each event starts two child tasks before either result is awaited. Both
 // tasks send ordinary typed mailbox requests to independently owned services.
-susp fnc enrich(ActorRef<native_services.LogCache> cache, ActorRef<native_services.SQLiteService> db, take! demo.Event event, bool matched_only) -> Result<Option<String>, String> {
+susp fnc enrich(ActorRef<services.LogCache> cache, ActorRef<services.SQLiteService> db, take! demo.Event event, bool matched_only) -> Result<Option<String>, String> {
   val String id = event.uuid;
   val user_task = task<Result<Option<demo.UserInfo>, String>> {
-    return await native_services.user_for(db, id);
+    return await services.user_for(db, id);
   };
   val log_task = task<Result<Array<demo.LogEntry>, String>> {
-    return await native_services.logs_for(cache, id);
+    return await services.logs_for(cache, id);
   };
   val user_result = await user_task;
   if user_result.is_err() do
     log_task.cancel_task();
-    val retired = trap! await log_task;
-    // The scope has joined the sibling's terminal result, even if it had
-    // already completed before cancellation reached it.
-    if retired.is_err() do return Err("database lookup failed; sibling retired"); fi
+    // This suspending lexical task scope cannot return until the cancelled
+    // sibling physically retires. TaskCancelled does not become trap Err.
     return Err("database lookup failed");
   fi
   val logs_result = await log_task;
@@ -38,14 +36,14 @@ pub susp fnc main() -> int {
     return 2;
   fi
   val cfg = (take! configured).unwrap();
-  val cache = await spawn native_services.LogCache(cfg.window);
-  val db = await spawn native_services.SQLiteService(cfg.db_path);
+  val cache = await spawn services.LogCache(cfg.window);
+  val db = await spawn services.SQLiteService(cfg.db_path);
   val Channel<Result<bool, String>> seeded = Channel<Result<bool, String>>.bounded(1);
   val Channel<bool> stop_signal = Channel<bool>.bounded(1);
   val String log_path = cfg.log_path;
   val int window = cfg.window;
   val follower = task<int> {
-    return await native_services.follow(cache, log_path, window, seeded, stop_signal);
+    return await services.follow(cache, log_path, window, seeded, stop_signal);
   };
   val follower_done = follower.get_ready();
   let int outcome = 0;
@@ -57,13 +55,13 @@ pub susp fnc main() -> int {
     loop {
       // A follower terminal result is a separate readiness source. It is
       // observed even if the process has no stdin data available.
-      val selected = await select<native_services.InputSelection> fair over
-        when readch stdio.in: val line -> new native_services.InputSelection(false, Some(take! line), 0),
-        when await follower_done: int status -> new native_services.InputSelection(true, None, status)
+      val selected = await select<services.InputSelection> fair over
+        when readch stdio.in: val line -> new services.InputSelection(false, Some(take! line), 0),
+        when await follower_done: int status -> new services.InputSelection(true, None, status)
       end;
       if selected.follower_finished do
         stdio.err.write_line("log follower terminated before stdin EOF");
-        await native_services.stop_services(cache, db);
+        await services.stop_services(cache, db);
         return 2;
       fi
       val received = (take! selected.line).unwrap();
@@ -98,6 +96,6 @@ pub susp fnc main() -> int {
     stdio.err.write_line("log follower failed during retirement");
     set outcome <- 2;
   fi
-  await native_services.stop_services(cache, db);
+  await services.stop_services(cache, db);
   return outcome;
 }

@@ -1,122 +1,221 @@
-// Modernized to AttoLang canonical grammar (atto-spec 2026-12-22) + playground idioms.
-// Target: eventually compile+run; not yet compiler-verified.
-// TARGET SOURCE: sealed actor state and typed mailbox request/reply.
-// Nominal UnaryRequest, runtime reply sidecar and broker APIs are target-only.
-// Each serial actor has exactly one runtime-entered DATA receive method.
-import namespace demo from +src/common;
+import module demo from "./common.atto";
+import module hosted from "./hosted.atto";
+import module batch_data from "./batch_data.atto";
+import namespace fs from std.fs;
 import namespace sqlite from std.db.sqlite;
-import namespace collections from std.collections;
-import namespace actors from std.actors;
 
-// Requests contain data only; the runtime binds the reply to admitted mail.
-define class Append implements actors.UnaryRequest<bool> as
-  demo.LogEntry entry;
+// Typed service messages contain only application data. The runtime owns
+// the correlation slot; a request never carries an arbitrary reply address.
+define pub module services as
+  pub define class AppendLog implements UnaryRequest<Result<bool, String>> as
+    pub val String line;
+  end
+
+  pub define class FindLogs implements UnaryRequest<Array<demo.LogEntry>> as
+    pub val String id;
+  end
+
+  pub define class FindUser implements UnaryRequest<Result<Option<demo.UserInfo>, String>> as
+    pub val String id;
+  end
+
+  pub define class FindGrouped implements UnaryRequest<Result<Array<batch_data.LogGroup>, String>> as
+    pub val Array<String> ids;
+  end
+
+  pub define class FindUsers implements UnaryRequest<Result<Array<demo.UserInfo>, String>> as
+    pub val Array<String> ids;
+  end
+
+  define pub serial actor LogCache receives AppendLog | FindLogs | FindGrouped sends Result<bool, String> | Array<demo.LogEntry> | Result<Array<batch_data.LogGroup>, String> as
+    state {
+      let demo.LogWindow recent;
+    }
+
+    init(int capacity) using state.write {
+      val recent = new demo.LogWindow(capacity);
+      self.handle_state(critical-write |s| -> { set s.recent <- take! recent; });
+    }
+
+    receive(ActorMail<AppendLog | FindLogs | FindGrouped> mail): void using state.read, state.write {
+      do match<void> mail.value over
+        is AppendLog as request -> {
+          val parsed = demo.parse_log(request.line);
+          if parsed.is_err() do
+            mail.respond_with(Err("invalid log record")).unwrap();
+          else
+            val entry = (take! parsed).unwrap();
+            val admitted = self.handle_state(critical-write |s| -> s.recent.push(take! entry));
+            mail.respond_with(take! admitted).unwrap();
+          fi
+        }
+        is FindLogs as request -> {
+          val String id = request.id;
+          val snapshot = self.handle_state(critical-read |s| -> s.recent.matches(id));
+          mail.respond_with(take! snapshot).unwrap();
+        }
+        is FindGrouped as request -> {
+          if request.ids.size < 1 || request.ids.size > 32 do
+            mail.respond_with(Err("invalid grouped log key count")).unwrap();
+          else
+            val groups = self.handle_state(critical-read |s| -> batch_data.group_logs(borrow! s.recent, borrow! request.ids));
+            mail.respond_with(Ok(take! groups)).unwrap();
+          fi
+        }
+      end;
+    }
+  end
+
+  define pub serial actor SQLiteService receives FindUser | FindUsers sends Result<Option<demo.UserInfo>, String> | Result<Array<demo.UserInfo>, String> as
+    state {
+      let Option<sqlite.Connection> connection = None;
+    }
+
+    init(String path) using state.write {
+      val opened = sqlite.open_readonly(path);
+      if opened.is_err() do throw! new Error("SQLite actor open failed"); fi
+      val db = (take! opened).unwrap();
+      self.handle_state(critical-write |s| -> { set s.connection <- Some(take! db); });
+    }
+
+    private fnc checkout() -> Option<sqlite.Connection> using state.write {
+      // Move the lease into the serial turn before provider operations.
+      return self.handle_state(critical-write |s| -> {
+        val current = take! s.connection;
+        set s.connection <- None;
+        return take! current;
+      });
+    }
+
+    private fnc put(take! sqlite.Connection connection): void using state.write {
+      self.handle_state(critical-write |s| -> { set s.connection <- Some(take! connection); });
+    }
+
+    receive(ActorMail<FindUser | FindUsers> mail): void using state.write {
+      do match<void> mail.value over
+        is FindUser as request -> {
+          val held = checkout();
+          if held.is_none() do
+            mail.respond_with(Err("SQLite actor connection retired")).unwrap();
+          else
+            val connection = (take! held).unwrap();
+            val result = hosted.find_user(borrow! mut connection, request.id);
+            put(take! connection);
+            mail.respond_with(take! result).unwrap();
+          fi
+        }
+        is FindUsers as request -> {
+          val held = checkout();
+          if held.is_none() do
+            mail.respond_with(Err("SQLite actor connection retired")).unwrap();
+          else
+            val connection = (take! held).unwrap();
+            val result = batch_data.find_users(borrow! mut connection, borrow! request.ids);
+            put(take! connection);
+            mail.respond_with(take! result).unwrap();
+          fi
+        }
+      end;
+    }
+
+    tear_down(): void using state.write {
+      val held = checkout();
+      if held.is_some() do
+        val connection = (take! held).unwrap();
+        connection.close().unwrap();
+      fi
+    }
+  end
+
+  // These helpers are ordinary source clients of the actor's declared
+  // receive protocol, preserving transport failure and application Result.
+  pub susp fnc append(ActorRef<LogCache> cache, String line) -> Result<bool, String> {
+    val delivered = await cache.request(new AppendLog(line));
+    if delivered.is_err() do return Err("log append request failed"); fi
+    return (take! delivered).unwrap();
+  }
+
+  pub susp fnc logs_for(ActorRef<LogCache> cache, String id) -> Result<Array<demo.LogEntry>, String> {
+    val delivered = await cache.request(new FindLogs(id));
+    if delivered.is_err() do return Err("log lookup request failed"); fi
+    return Ok((take! delivered).unwrap());
+  }
+
+  pub susp fnc user_for(ActorRef<SQLiteService> db, String id) -> Result<Option<demo.UserInfo>, String> {
+    val delivered = await db.request(new FindUser(id));
+    if delivered.is_err() do return Err("database lookup request failed"); fi
+    return (take! delivered).unwrap();
+  }
+
+  pub susp fnc grouped_logs(ActorRef<LogCache> cache, take! Array<String> ids) -> Result<Array<batch_data.LogGroup>, String> {
+    val delivered = await cache.request(new FindGrouped(take! ids));
+    if delivered.is_err() do return Err("grouped log request failed"); fi
+    return (take! delivered).unwrap();
+  }
+
+  pub susp fnc users_for(ActorRef<SQLiteService> db, take! Array<String> ids) -> Result<Array<demo.UserInfo>, String> {
+    val delivered = await db.request(new FindUsers(take! ids));
+    if delivered.is_err() do return Err("database batch request failed"); fi
+    return (take! delivered).unwrap();
+  }
+
+  define class TailSelection as
+    pub val bool stop;
+    pub val Option<Result<Option<String>, IoError>> line;
+  end
+
+  // One scheduler task owns a real tail cursor. It waits on the append
+  // actor's completed reply before the next record, then selects between
+  // cursor readiness and an explicit graceful-stop channel. Its caller
+  // retains the task scope and joins its physical retirement.
+  pub susp fnc follow(ActorRef<LogCache> cache, String path, int window, Channel<Result<bool, String>> seeded, Channel<bool> stop_signal) -> int {
+    val opened = fs.open_text_tail(path, window);
+    if opened.is_err() do
+      writech seeded, Err("log follower open failed");
+      return 2;
+    fi
+    val tail = (take! opened).unwrap();
+    for (let int index = 0; index < tail.initial_count(); set index <- index + 1) {
+      val admitted = await append(cache, tail.initial_at(index));
+      if admitted.is_err() do
+        tail.close().unwrap();
+        writech seeded, Err("initial log append failed");
+        return 2;
+      fi
+    }
+    tail.release_initial();
+    writech seeded, Ok(true);
+    let int status = 0;
+    loop {
+      val selected = await select<TailSelection> fair over
+        when readch tail: val line -> new TailSelection(false, Some(take! line)),
+        when readch stop_signal: bool done -> new TailSelection(done, None)
+      end;
+      if selected.stop do break; fi
+      val received = (take! selected.line).unwrap();
+      if received.is_err() do set status <- 2; break; fi
+      val line = (take! received).unwrap();
+      if line.is_none() do set status <- 2; break; fi
+      val appended = await append(cache, line.unwrap());
+      if appended.is_err() do set status <- 2; break; fi
+    }
+    val closed = tail.close();
+    if closed.is_err() do return 2; fi
+    return status;
+  }
+
+  pub define class InputSelection as
+    pub val bool follower_finished;
+    pub val Option<Result<Option<String>, IoError>> line;
+    pub val int follower_status;
+  end
+
+  // Join a seed acknowledgement before accepting stdin. The independent
+  // follower remains scheduled while the root awaits actor lookups or output.
+  pub susp fnc stop_services(ActorRef<LogCache> cache, ActorRef<SQLiteService> db): void {
+    stop! cache;
+    stop! db;
+    await cache.get_done();
+    await db.get_done();
+  }
 end
-
-define class FindAll implements actors.UnaryRequest<List<demo.LogEntry>> as
-  const UUID id;
-end
-
-define class FindGrouped implements actors.UnaryRequest<Map<UUID, List<demo.LogEntry>>> as
-  const List<UUID> ids;
-end
-
-define class FindUser implements actors.UnaryRequest<Option<demo.UserInfo>> as
-  const UUID id;
-end
-
-define class FindUsers implements actors.UnaryRequest<Map<UUID, demo.UserInfo>> as
-  const List<UUID> ids;
-end
-
-define serial actor LogTailActor receives Append | FindAll | FindGrouped as
-  state {
-    let collections.RingBuffer<demo.LogEntry> recent;
-  }
-
-  init(int capacity) using state.write {
-    val recent = collections.RingBuffer<demo.LogEntry>(capacity = capacity);
-    self.handle_state(critical-write |s| -> { s.recent = take! recent; });
-  }
-
-  receive(ActorMail<Append | FindAll | FindGrouped> mail) -> void using state.read, state.write {
-    // Each arm must narrow the authentic mail's nominal request type.
-    do match<void> mail.value over
-      is Append as request -> {
-        append(take! request.entry);
-        mail.respond_with(true).or_throw();
-      }
-      is FindAll as request -> {
-        const result = find_all(request.id);
-        mail.respond_with(result).or_throw();
-      }
-      is FindGrouped as request -> {
-        const result = find_grouped(request.ids);
-        mail.respond_with(result).or_throw();
-      }
-    end
-  }
-
-  private fnc append(demo.LogEntry entry) -> void using state.write {
-    self.handle_state(critical-write |s| -> { s.recent.push(take! entry); });
-  }
-
-  private fnc find_all(UUID id) -> List<demo.LogEntry> using state.read {
-    return self.handle_state(critical-read |s| -> demo.matches(s.recent, id));
-  }
-
-  private fnc find_grouped(List<UUID> ids) -> Map<UUID, List<demo.LogEntry>> using state.read {
-    // One bounded, owned grouped snapshot under a single read guard.
-    return self.handle_state(critical-read |s| -> demo.matches_grouped(s.recent, ids));
-  }
-end
-
-define serial actor SQLiteActor receives FindUser | FindUsers as
-  state {
-    let sqlite.SerialService db;
-  }
-
-  init(string path) using state.write {
-    val db = sqlite.SerialService(path, read_only = true);
-    self.handle_state(critical-write |s| -> { s.db = take! db; });
-  }
-
-  receive(ActorMail<FindUser | FindUsers> mail) -> void using state.read {
-    do match<void> mail.value over
-      is FindUser as request -> {
-        const result = await find_user(request.id);
-        mail.respond_with(result).or_throw();
-      }
-      is FindUsers as request -> {
-        const result = await find_users(request.ids);
-        mail.respond_with(result).or_throw();
-      }
-    end
-  }
-
-  private suspends fnc find_user(UUID id) -> Option<demo.UserInfo> using state.read {
-    // Acquire an independently owned, checked broker capability, not a state loan.
-    const db = self.handle_state(critical-read |s| -> s.db.clone_ref());
-    return await db.query_optional<demo.UserInfo>(
-      "SELECT uuid, name, email FROM users WHERE uuid = ?1",
-      [id.to_string()]
-    );
-  }
-
-  private suspends fnc find_users(List<UUID> ids) -> Map<UUID, demo.UserInfo> using state.read {
-    const db = self.handle_state(critical-read |s| -> s.db.clone_ref());
-    // Candidate broker operation: one prepared IN query, bounded to 32 keys.
-    // Only placeholder syntax is generated; UUIDs are always bound parameters.
-    return await db.query_users_by_uuid<demo.UserInfo>(ids, max_keys = 32);
-  }
-end
-
-// Scope owns both actors and the supervised follower; seed messages are
-// acknowledged before exposing refs. QueryRef methods send typed requests,
-// never call actor helpers directly. Scope settles failed/cancelled replies.
-pub suspends fnc open(demo.Config cfg) -> actors.EnrichmentScope {
-  return await actors.open_enrichment_scope<LogTailActor, SQLiteActor>(
-    cfg.db_path, cfg.log_path, cfg.window,
-    mailbox_capacity = 16, max_line_bytes = 65536
-  );
-}

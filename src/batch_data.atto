@@ -1,0 +1,124 @@
+import module demo from "./common.atto";
+import namespace sqlite from std.db.sqlite;
+
+// Dense bounded columns and generic prepared SQL. This entire algorithm
+// runs in source; the provider does not know what a user or UUID is.
+define pub module batch_data as
+  pub define class LogGroup as
+    pub val String id;
+    pub val Array<demo.LogEntry> rows;
+  end
+
+  fnc contains(borrow! Array<String> ids, String id) -> bool {
+    for (const candidate of ids) {
+      if candidate eq id do return true; fi
+    }
+    return false;
+  }
+
+  pub define class EventColumns as
+    val mut Array<String> ids = new Array<String>();
+    val mut Array<String> levels = new Array<String>();
+    val mut Array<String> messages = new Array<String>();
+
+    pub size() -> int { return self.ids.size; }
+
+    pub append(mut self)(String line, String level) -> Result<bool, String> {
+      val parsed = demo.parse_event(line);
+      if parsed.is_err() do return Err("invalid event record"); fi
+      val event = (take! parsed).unwrap();
+      if event.level != level do return Ok(false); fi
+      if self.ids.size >= 32 do return Err("microbatch record quota exceeded"); fi
+      self.ids.add(event.uuid);
+      self.levels.add(event.level);
+      self.messages.add(event.message);
+      return Ok(true);
+    }
+
+    pub unique_ids() -> Array<String> {
+      val mut Array<String> ids = new Array<String>();
+      for (const id of self.ids) {
+        if !contains(borrow! ids, id) do ids.add(id); fi
+      }
+      return take! ids;
+    }
+
+    pub event_at(int index) -> demo.Event {
+      return new demo.Event(self.ids.get(index), self.levels.get(index), self.messages.get(index));
+    }
+  end
+
+  pub fnc group_logs(borrow! demo.LogWindow recent, borrow! Array<String> ids) -> Array<LogGroup> {
+    val mut Array<LogGroup> groups = new Array<LogGroup>();
+    for (const id of ids) {
+      val snapshot = recent.matches(id);
+      groups.add(new LogGroup(id, take! snapshot));
+    }
+    return take! groups;
+  }
+
+  pub fnc user_at(borrow! Array<demo.UserInfo> users, String id) -> Option<demo.UserInfo> {
+    for (const row of users) {
+      if row.uuid eq id do return Some(new demo.UserInfo(row.uuid, row.name, row.email)); fi
+    }
+    return None;
+  }
+
+  pub fnc logs_at(borrow! Array<LogGroup> groups, String id) -> Array<demo.LogEntry> {
+    val mut Array<demo.LogEntry> result = new Array<demo.LogEntry>();
+    for (const group of groups) {
+      if group.id eq id do
+        for (const row of group.rows) {
+          result.add(new demo.LogEntry(row.uuid, row.timestamp, row.message, row.payload_bytes));
+        }
+      fi
+    }
+    return take! result;
+  }
+
+  fnc read_users(borrow! mut sqlite.Statement statement, borrow! Array<String> ids) -> Result<Array<demo.UserInfo>, String> {
+    for (let int index = 0; index < ids.size; set index <- index + 1) {
+      val bound = statement.bind_text(index + 1, ids.get(index));
+      if bound.is_err() do return Err("SQLite batch parameter binding failed"); fi
+    }
+    val mut Array<demo.UserInfo> rows = new Array<demo.UserInfo>();
+    loop {
+      val step = statement.step();
+      if step.is_err() do return Err("SQLite batch query failed"); fi
+      if !step.unwrap() do break; fi
+      if rows.size >= ids.size do return Err("SQLite batch row count exceeded"); fi
+      val uuid = statement.column_text(0);
+      val name = statement.column_text(1);
+      val email = statement.column_text(2);
+      if uuid.is_err() || name.is_err() || email.is_err() do return Err("invalid SQLite batch field"); fi
+      val id = demo.canonical_uuid(uuid.unwrap());
+      if id.is_err() do return Err("invalid SQLite batch UUID"); fi
+      val String key = id.unwrap();
+      if !contains(borrow! ids, key) do return Err("unrequested SQLite row"); fi
+      for (const row of rows) {
+        if row.uuid eq key do return Err("duplicate SQLite row"); fi
+      }
+      val accepted = demo.validate_user(key, key, name.unwrap(), email.unwrap());
+      if accepted.is_err() do return Err("invalid SQLite batch row"); fi
+      rows.add((take! accepted).unwrap());
+    }
+    return Ok(take! rows);
+  }
+
+  pub fnc find_users(borrow! mut sqlite.Connection db, borrow! Array<String> ids) -> Result<Array<demo.UserInfo>, String> {
+    if ids.size < 1 || ids.size > 32 do return Err("invalid SQLite batch key count"); fi
+    let String sql = "SELECT uuid, name, email FROM users WHERE uuid IN (";
+    for (let int index = 0; index < ids.size; set index <- index + 1) {
+      if index > 0 do set sql <- sql + ","; fi
+      set sql <- sql + "?";
+    }
+    set sql <- sql + ")";
+    val prepared = db.prepare(sql);
+    if prepared.is_err() do return Err("SQLite batch statement preparation failed"); fi
+    val statement = (take! prepared).unwrap();
+    val result = read_users(borrow! mut statement, borrow! ids);
+    val closed = statement.close();
+    if closed.is_err() do return Err("SQLite batch statement retirement failed"); fi
+    return take! result;
+  }
+end

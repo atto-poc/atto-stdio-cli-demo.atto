@@ -1,12 +1,12 @@
 import module demo from "./common.atto";
 import module hosted from "./hosted.atto";
-import module native_services from "./services-native.atto";
+import module services from "./services.atto";
 
 // The root waits for the log snapshot, then the independent database actor.
-susp fnc enrich(ActorRef<native_services.LogCache> cache, ActorRef<native_services.SQLiteService> db, take! demo.Event event, bool matched_only) -> Result<Option<String>, String> {
-  val logs_result = await native_services.logs_for(cache, event.uuid);
+susp fnc enrich(ActorRef<services.LogCache> cache, ActorRef<services.SQLiteService> db, take! demo.Event event, bool matched_only) -> Result<Option<String>, String> {
+  val logs_result = await services.logs_for(cache, event.uuid);
   if logs_result.is_err() do return Err("log actor lookup failed"); fi
-  val user_result = await native_services.user_for(db, event.uuid);
+  val user_result = await services.user_for(db, event.uuid);
   if user_result.is_err() do return Err("database actor lookup failed"); fi
   val logs = (take! logs_result).unwrap();
   val user = (take! user_result).unwrap();
@@ -23,14 +23,14 @@ pub susp fnc main() -> int {
     return 2;
   fi
   val cfg = (take! configured).unwrap();
-  val cache = await spawn native_services.LogCache(cfg.window);
-  val db = await spawn native_services.SQLiteService(cfg.db_path);
+  val cache = await spawn services.LogCache(cfg.window);
+  val db = await spawn services.SQLiteService(cfg.db_path);
   val Channel<Result<bool, String>> seeded = Channel<Result<bool, String>>.bounded(1);
   val Channel<bool> stop_signal = Channel<bool>.bounded(1);
   val String log_path = cfg.log_path;
   val int window = cfg.window;
   val follower = task<int> {
-    return await native_services.follow(cache, log_path, window, seeded, stop_signal);
+    return await services.follow(cache, log_path, window, seeded, stop_signal);
   };
   val follower_done = follower.get_ready();
   let int outcome = 0;
@@ -42,13 +42,13 @@ pub susp fnc main() -> int {
     loop {
       // A follower terminal result is a separate readiness source. It is
       // observed even if the process has no stdin data available.
-      val selected = await select<native_services.InputSelection> fair over
-        when readch stdio.in: val line -> new native_services.InputSelection(false, Some(take! line), 0),
-        when await follower_done: int status -> new native_services.InputSelection(true, None, status)
+      val selected = await select<services.InputSelection> fair over
+        when readch stdio.in: val line -> new services.InputSelection(false, Some(take! line), 0),
+        when await follower_done: int status -> new services.InputSelection(true, None, status)
       end;
       if selected.follower_finished do
         stdio.err.write_line("log follower terminated before stdin EOF");
-        await native_services.stop_services(cache, db);
+        await services.stop_services(cache, db);
         return 2;
       fi
       val received = (take! selected.line).unwrap();
@@ -83,6 +83,6 @@ pub susp fnc main() -> int {
     stdio.err.write_line("log follower failed during retirement");
     set outcome <- 2;
   fi
-  await native_services.stop_services(cache, db);
+  await services.stop_services(cache, db);
   return outcome;
 }
