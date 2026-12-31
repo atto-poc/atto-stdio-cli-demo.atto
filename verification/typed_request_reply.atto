@@ -5,9 +5,11 @@ define class AddRequest implements UnaryRequest<int> as
   pub val int right;
 end
 
+// A `unary` actor answers each UnaryRequest through the request
+// (decisions/2026-12-31-open-surface-forms.md, Q9).
 define unary actor AddService receives AddRequest sends int as
-  receive(ActorMail<AddRequest> mail): int {
-    return mail.value.left + mail.value.right;
+  receive(ActorMail<AddRequest> mail): void {
+    mail.respond_with(mail.value.left + mail.value.right).unwrap();
   }
 end
 

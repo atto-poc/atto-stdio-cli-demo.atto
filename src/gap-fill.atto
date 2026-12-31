@@ -38,7 +38,7 @@ define pub struct BuildProfile as
   bool aot;
   bool zero_gc;
   bool jit;
-end;
+end
 
 pub fnc gap_fill() -> BuildProfile {
   val int rc = traced_command("status");

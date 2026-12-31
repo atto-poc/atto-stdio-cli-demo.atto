@@ -3,9 +3,11 @@ define class LookupRequest implements UnaryRequest<int> as
   pub val int key;
 end
 
+// A `unary` actor answers each UnaryRequest through the request
+// (decisions/2026-12-31-open-surface-forms.md, Q9).
 define unary actor LookupService receives LookupRequest sends int as
-  receive(ActorMail<LookupRequest> mail): int {
-    return mail.value.key + 1;
+  receive(ActorMail<LookupRequest> mail): void {
+    mail.respond_with(mail.value.key + 1).unwrap();
   }
 end
 

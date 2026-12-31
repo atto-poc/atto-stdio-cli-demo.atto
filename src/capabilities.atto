@@ -75,7 +75,7 @@ pub fnc level_type_name() -> string :: typeof!(level_flag("info")).name end
 // (language/actor-execution-classes-v1.md).
 
 define pub class ValidateLine implements actors.UnaryRequest<Result<string, string>> as
-  const string line;
+  val string line;
 end
 
 // The returned field borrows from the request. This single-input lifetime
