@@ -5,6 +5,14 @@
 // composition with a static factory.
 // Extends src/common.atto in the same dialect; not guest certified.
 import namespace stdio from std.io;
+import caps from +src/capabilities;
+
+// --- passing a capability -----------------------------------------------------
+// The caller names the capability it hands over with `using`, in the position
+// of the callee's `using` formal (decisions/2026-12-31-open-surface-forms.md, Q3).
+pub susp fnc first_log_line(using caps.LogTailRead tail) -> Option<string> {
+  ^ await caps.first_line(using tail, "./logs/app.log");
+}
 
 // --- enum command dispatch ----------------------------------------------------
 // Unit-variant enums plus a total match: every variant has its own arm and the
